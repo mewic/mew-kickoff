@@ -31,13 +31,23 @@ def discover(skills):
     for root in skills.iterdir():
         name = next(line[6:] for line in (root / 'SKILL.md').read_text().splitlines()
                     if line.startswith('name: '))
-        if name in result:
+        if '$' + name in result:
             raise ValueError('duplicate skill identity')
         result['$' + name] = root.resolve()
     return result
 
 
 class IdentityTests(unittest.TestCase):
+    def test_duplicate_discovery_name_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            skills = Path(temp)
+            for folder in ('one', 'two'):
+                path = skills / folder
+                path.mkdir()
+                (path / 'SKILL.md').write_text('---\nname: duplicate\n---\n')
+            with self.assertRaisesRegex(ValueError, 'duplicate skill identity'):
+                discover(skills)
+
     def test_explicit_discovery_and_distinct_role_contracts(self):
         self.assertTrue(PRO.is_dir(), 'Pro sibling skill is missing')
         skill = (PRO / 'SKILL.md').read_text()
