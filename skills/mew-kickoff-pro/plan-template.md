@@ -49,7 +49,7 @@ User's chosen outcome:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | AC1 | Concrete positive and negative input → result | T1 / mew-pro-worker | none | project-relative artifact or interface | low/medium/high | bounded local reads/edits; external permissions explicit | runnable command or observable artifact check | docs/plans/mew-kickoff-pro/reports/PLAN_ID/RUN_ID/check-AC1-*.txt |
 
-Every required outcome has a check and evidence destination. RUN_ID is allocated at execution; substitute the same chosen unused run ID in all destinations. Include applicable artifact checks and final-candidate evidence, independent reviews by risk, sources/destinations and stop rules in each task brief. Declare input/data limits and any permitted external effects explicitly; absence of permission is not authorization.
+Every required outcome has a check and evidence destination. RUN_ID is allocated at execution; substitute the same chosen unused run ID in all destinations. Include applicable artifact checks and final-candidate evidence, independent reviews by risk, sources/destinations and stop rules in each task brief. Specify which temporary writes, locations and creation methods are permitted, if any. Declare input/data limits and any permitted external effects explicitly; absence of permission is not authorization.
 
 ## Execution limits and portable references
 

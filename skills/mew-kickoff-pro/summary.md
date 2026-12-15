@@ -2,6 +2,7 @@
 
 On every exit (delivered, verified, blocked, incomplete, failed, deferred, cancelled or out of budget), lead with the result or first blocker. On interruption summarize when safe to resume. Put details in the plan observations after `<!-- mew-pro-records -->` or chat if no writable plan. Never change the agreement, advance state or add unregistered evidence to summarize.
 
+- State the write-scope result, including any temporary or cleaned-up deviations and gaps in evidence.
 - Identify plan, revision, run, status, usable artifact and candidate fingerprint.
 - Give passed/total tasks and mandatory criteria. Count each once against current evidence and required reviews. Keep failures, unstarted and unavailable checks in the denominator. Use unknown for missing totals.
 - Link local evidence, commands and exits. Name open findings, affected outcomes and environments.

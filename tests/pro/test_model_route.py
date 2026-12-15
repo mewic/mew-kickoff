@@ -77,6 +77,16 @@ class ModelRouteTests(unittest.TestCase):
                               ("low", "medium", "high"), "carbon-old")
         self.assertEqual(result["model"], "neon-next")
 
+    def test_claude_medium_is_an_explicit_low_risk_override_only(self):
+        adapter = (SCRIPT.parents[1] / 'adapters/claude.md').read_text()
+        self.assertIn('effort: "medium"', adapter)
+        self.assertIn('low-risk', adapter)
+        self.assertIn('runnable acceptance check', adapter)
+        for role, model, effort in [('worker', 'sonnet', 'high'), ('reviewer', 'sonnet', 'high'),
+                                    ('worker-heavy', 'opus', 'xhigh'), ('worker-mech', 'haiku', 'low')]:
+            content = (ROOT / 'agents/pro/claude' / ('mew-pro-' + role + '.md')).read_text()
+            self.assertIn(f'model: {model}\neffort: {effort}\n', content)
+
     def test_only_claude_uses_family_path(self):
         route = load_route()
         with self.assertRaisesRegex(ValueError, "Claude adapter"):

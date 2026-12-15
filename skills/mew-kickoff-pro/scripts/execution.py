@@ -222,7 +222,7 @@ def approval_check(project, plan, plan_id, session, run_id=None):
     return original, contract, body, current
 
 
-def verify(project, plan, plan_id, run_id, session, ledger, allow_changes=False, allow_verified=False):
+def verify_identity(project, plan, plan_id, run_id, session, ledger, allow_verified):
     if allow_verified:
         _, contract, body, current_digest = approval.read_plan(plan, project, plan_id)
         require(contract['state'] in ('executing', 'verified')
@@ -238,6 +238,11 @@ def verify(project, plan, plan_id, run_id, session, ledger, allow_changes=False,
             and ledger['required_tasks'] == contract['tasks']
             and ledger['criteria'] == approval.criteria(body)
             and (ledger['base_head'] or not ledger['paths']), 'ledger differs from approved run')
+    require(ledger.get('write_scope') != 'violation', 'write-scope violation recorded; stop this run')
+
+
+def verify(project, plan, plan_id, run_id, session, ledger, allow_changes=False, allow_verified=False):
+    verify_identity(project, plan, plan_id, run_id, session, ledger, allow_verified)
     current = tree(project, ledger, accepting=allow_changes)
     if not allow_changes:
         require(current == ledger['candidate'], 'stale ledger: current files differ; preserve dirty work and inspect')
@@ -251,9 +256,29 @@ def verify(project, plan, plan_id, run_id, session, ledger, allow_changes=False,
     return current
 
 
-def validate_gate(project, plan, plan_id, run_id, session):
+def stop_scope(project, ledger, scope):
+    # Persist a known violation even if the temporary file was removed or the report is replaced.
+    ledger['write_scope'] = scope
+    atomic_json(project, project / ledger['run_rel'] / 'ledger.json', ledger)
+    raise ValueError('write-scope ' + scope + '; stop and inspect the run')
+
+
+def check_report_scope(project, ledger, lines, position):
+    declarations = [line.strip().lower() for line in lines if line.strip().lower().startswith('write-scope:')]
+    if 'write-scope: violation' in declarations:
+        stop_scope(project, ledger, 'violation')
+    require(declarations == ['write-scope: clean'] and lines[position:position+1] == declarations,
+            'report requires one write-scope: clean header after the identity fields')
+
+
+def validate_gate(project, plan, plan_id, run_id, session, write_scope=None):
     run, ledger = load(project, plan_id, run_id)
+    if write_scope in ('violation', 'unverified'):
+        verify_identity(project, plan, plan_id, run_id, session, ledger, allow_verified=True)
+        stop_scope(project, ledger, write_scope)
     verify(project, plan, plan_id, run_id, session, ledger, allow_verified=True)
+    require(write_scope == 'clean' or ledger.get('write_scope') == 'clean',
+            'final write-scope audit required before verification or delivery')
     accepted = {t['task'] for t in ledger['tasks']}
     require(set(ledger['required_tasks']) <= accepted and
             all(not d['task'] or d['task'] in accepted for d in ledger['dispatches']),
@@ -310,6 +335,9 @@ def validate_gate(project, plan, plan_id, run_id, session):
                     and r['candidate'] == candidate]
         require(matching and matching[-1]['passed'],
                 'missing latest current independent pass: ' + kind + ' ' + str(task))
+    if write_scope == 'clean':
+        ledger['write_scope'] = 'clean'
+        atomic_json(project, run / 'ledger.json', ledger)
     return ledger
 
 
@@ -378,12 +406,15 @@ def accept(project, run, ledger, args, candidate, current):
     require(approval.RISKS.index(args.risk) >= approval.RISKS.index(minimum_risk(ledger, args.task)),
             'task risk below approved minimum')
     worker = report_path(project, ledger['run_rel'], args.report)
-    require(worker.read_bytes().splitlines()[:1] == [b'status: pass'], 'worker did not report success')
+    data = worker.read_bytes()
+    lines = data.decode('utf-8').splitlines()
+    check_report_scope(project, ledger, lines, 1)
+    require(lines[:1] == ['status: pass'], 'worker did not report success')
     changed = {name: current.get(name) for name in set(ledger['candidate']) | set(current)
                if ledger['candidate'].get(name) != current.get(name)}
     require(changed and sorted(args.paths) == sorted(changed),
             'declared paths must equal every actual changed path')
-    digest = report_hash(project, ledger['run_rel'], args.report)
+    digest = sha(data)
     copy_snapshot(project, run, args.task, changed)
     ledger['tasks'].append(dict(task=args.task, risk=args.risk,
                                 base=dispatched[-1]['base'], base_head=dispatched[-1]['head'],
@@ -457,6 +488,7 @@ def review(project, ledger, args, candidate):
     lines = data.decode('utf-8').splitlines()
     require(lines[1:3] == ['candidate: ' + candidate, 'review: ' + args.review],
             'review must identify the dispatched candidate and review ID')
+    check_report_scope(project, ledger, lines, 3)
     status = lines[0]
     require(status in ('status: pass', 'status: fail', 'status: unverified'),
             'review report must state status: pass, fail or unverified')
@@ -482,6 +514,7 @@ def main():
     parser.add_argument('--paths', nargs='*')
     parser.add_argument('--previous-session')
     parser.add_argument('--criterion')
+    parser.add_argument('--write-scope', choices=('clean', 'unverified', 'violation'))
     parser.add_argument('--kind', choices=('task', 'integrated', 'security', 'artifact'))
     args, tail = parser.parse_known_args()
     try:
@@ -490,10 +523,11 @@ def main():
         require(approval.identifier(args.run_id) and approval.identifier(args.session), 'invalid run or session ID')
         require(not tail or (args.command == 'check' and tail[0] == '--'), 'unexpected trailing arguments')
         run_rel = 'docs/plans/mew-kickoff-pro/reports/' + args.plan_id + '/' + args.run_id
+        require(args.command == 'gate' or args.write_scope is None, '--write-scope is only valid for gate')
         if args.command == 'init':
             initialize(project, plan, run_rel, args)
         elif args.command == 'gate':
-            validate_gate(project, plan, args.plan_id, args.run_id, args.session)
+            validate_gate(project, plan, args.plan_id, args.run_id, args.session, args.write_scope)
         else:
             run, ledger = load(project, args.plan_id, args.run_id)
             session = args.previous_session if args.command == 'rebind' else args.session
@@ -501,6 +535,8 @@ def main():
                              allow_changes=args.command == 'accept',
                              allow_verified=args.command in ('verify', 'rebind'))
             candidate = fingerprint(ledger['candidate'])
+            if args.command in ('dispatch', 'accept', 'check', 'review'):
+                ledger.pop('write_scope', None)
             if args.command == 'rebind':
                 original, contract, body, _ = approval.read_plan(plan, project, args.plan_id)
                 if contract['state'] == 'verified':

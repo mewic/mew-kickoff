@@ -23,15 +23,23 @@ pro_run init --budget 1 --reserve 0
 pro_run dispatch --task T1
 ```
 
-Only now start the worker. Require the worker report `$RUN/T1.md` to start with `status: pass` before acceptance. Inspect the edit and the evidence yourself. For this example the entire expected file is `Welcome` with one trailing newline.
+Only now start the worker. Require the worker report `$RUN/T1.md` to start with `status: pass` then `write-scope: clean` on line 2 before acceptance. Inspect the edit and the evidence yourself. For this example the entire expected file is `Welcome` with one trailing newline.
 
 ```sh
 pro_run accept --task T1 --risk low --report "$RUN/T1.md" --paths a.txt
 pro_run check --criterion AC1 -- python3 -c 'from pathlib import Path; assert Path("a.txt").read_bytes() == b"Welcome\n"'
-pro_run gate
+pro_run gate --write-scope clean
 pro_state verified
 pro_state delivered
 ```
+
+## Write boundaries
+
+Apply the approved destinations **and methods** to everyone, including yourself. Pass them and the required report headers in every brief. Use inline commands. Scratchpad helpers, temporary probes, ignored files and test databases need explicit permission even if deleted. If only a specified test may create a database, use that test. Do not create extra fixtures in the same directory.
+
+Before acceptance and the final gate, inspect reports, actual commands and available tool history for writes across the run, including failed attempts and your own. Record the evidence in reports or plan observations. A clean Git diff alone cannot show transient writes. Use `pro_run gate --write-scope unverified` and stop on missing evidence. Use `pro_run gate --write-scope violation` immediately for a known breach, even if reported only in prose or already cleaned up. Preserve the evidence, disclose the breach and stop this run. Do not overwrite a finding or retry it away. Resume an unverified audit only with evidence. A violation requires a new approved revision and run.
+
+Only attest clean after checking the whole run. The ledger checks declarations, not system calls. A new dispatch, integration, review or check invalidates the attestation. Existing runs without new headers require manual inspection of historical actions before any clean attestation.
 
 ## Scope and recovery
 
@@ -64,12 +72,13 @@ pro_run dispatch --review C1 --final-review
 pro_run review --review C1 --kind artifact --report "$RUN/critique.md"
 ```
 
-Low risk uses worker verification and final assessment. Medium and high require scoped independent task checks and integrated review. High adds a separate independent security reviewer. Use fresh reviewers distinct from authors. Pass the two fields returned by the review dispatch to that reviewer. Require these first three lines in every run-root review file, using the actual values and one status (`pass`, `fail`, `unverified`).
+Low risk uses worker verification and final assessment. Medium and high require scoped independent task checks and integrated review. High adds a separate independent security reviewer. Use fresh reviewers distinct from authors. Pass the two fields returned by the review dispatch to that reviewer. Require these first four lines in every run-root review file, using the actual values and one status (`pass`, `fail`, `unverified`).
 
 ```text
 status: pass
 candidate: <dispatch fingerprint>
 review: <dispatch review ID>
+write-scope: clean
 ```
 
 Follow with observations, evidence, findings and limits. Missing or mismatched evidence requires a new review reservation. A corrected report for the same duty may reuse its path. Archives retain all attempts. No self-certification. After three failed or unverified critiques across exports, stop incomplete. Respect earlier budget or repeated-failure stops.
@@ -78,4 +87,4 @@ Follow with observations, evidence, findings and limits. Missing or mismatched e
 
 Resolve findings before the complete suite. For each mandatory criterion run `pro_run check --criterion AC1 -- COMMAND ARG...` using its approved, read-only command. Use sanitized arguments and bounded UTF-8 output without credentials or private data. Record reproducible commands and concise observations in authorized task reports or plan observations. The helper streams output, retaining only the command digest, result and exit code. A failed launch, invalid encoding, interruption, changed candidate or later failure invalidates an earlier pass.
 
-Recheck actual revised artifacts. After any accepted edit rerun checks and required reviews against the assembled candidate. Only the latest result per duty and criterion on that candidate counts. Missing evidence, inaccessible revisions, unknown run files and changed evidence block completion. Run `pro_run gate`, then `pro_state verified` and `pro_state delivered` only for the actual result. Both transitions repeat the gate. Use `summary.md` on every exit, including blocked and incomplete runs. Write the summary in plan observations or chat.
+Recheck actual revised artifacts. After any accepted edit rerun checks and required reviews against the assembled candidate. Only the latest result per duty and criterion on that candidate counts. Missing evidence, inaccessible revisions, unknown run files and changed evidence block completion. Run `pro_run gate --write-scope clean`, then `pro_state verified` and `pro_state delivered` only for the actual result. Both transitions repeat the gate. Use `summary.md` on every exit, including blocked and incomplete runs. Write the summary in plan observations or chat.
