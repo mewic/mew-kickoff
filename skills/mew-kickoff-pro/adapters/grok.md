@@ -1,0 +1,7 @@
+# Pro adapter: Grok CLI
+
+Invoke `/mew-kickoff-pro` explicitly; execute an approved selected plan in a fresh Grok session. Resolve the active provider, model and effort at kickoff and again at execute from the current host session, not `~/.grok/config.toml` or the plan. A plan authored in Codex, Claude or Antigravity uses this session's user selection. Never switch provider or model silently.
+
+`agents/pro/grok/mew-pro-*.md` are distinct Pro-only definitions for a directly selected `grok --agent` route. For spawned work, the observed legacy `spawn_subagent` schema does not expose a named type or model/effort controls. Dispatch a general-purpose child whose prompt begins by loading `~/.grok/skills/mew-kickoff-pro/roles/README.md` and the exact Pro role contract; record its actual native identity as general-purpose, not as a named Pro agent. Use separate worktrees for concurrent writing tasks. Include that same contract on retries, research, exploration, criticism and review. An unavailable or unverified contract path blocks the dispatch.
+
+Children inherit session model and effort where that behavior is exposed; requested per-role effort is advisory on this host. Report requested and observed values separately. A reported model/provider mismatch stops the route. A hidden child identity remains unverified. Native Pro definition discovery and exact inheritance need a permitted live Grok session before a support claim. T3 is optional.
