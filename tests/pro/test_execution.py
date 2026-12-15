@@ -174,6 +174,78 @@ class ExecutionTests(unittest.TestCase):
         self.ledger('init', '--criteria', 'AC1', '--budget', '4', '--reserve', '1', ok=False)
         self.assertFalse(self.run.exists())
 
+    def test_later_failed_check_overrides_earlier_pass_until_resolved(self):
+        self.init(criteria='AC1,AC2')
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('done\n')
+        self.accept('T1', ['a.txt'])
+        self.check('AC1')
+        self.check('AC2')
+        self.ledger('check', '--criterion', 'AC1', '--', sys.executable, '-c',
+                    'raise SystemExit(7)', ok=False)
+        self.ledger('gate', ok=False)
+        self.check('AC1')
+        self.ledger('gate')
+
+    def test_mode_only_change_accepts_then_mode_loss_invalidates(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        path = self.project / 'a.txt'
+        path.chmod(0o755)
+        self.accept('T1', ['a.txt'])
+        self.check('AC1', 'import os; assert os.access("a.txt", os.X_OK)')
+        self.ledger('gate')
+        path.chmod(0o644)
+        self.ledger('gate', ok=False)
+
+    def test_run_artifact_must_be_registered_and_bound(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('done\n')
+        self.accept('T1', ['a.txt'])
+        artifact = self.run / 'final-artifact.txt'
+        artifact.write_text('approved final copy\n')
+        script = 'from pathlib import Path; assert Path(' + repr(str(artifact)) + ').read_text() == "approved final copy\\n"'
+        self.check('AC1', script)
+        self.ledger('gate', ok=False)
+        self.ledger('artifact', '--artifact', str(artifact.relative_to(self.project)))
+        self.check('AC1', script)
+        self.ledger('gate')
+        artifact.write_text('wrong copy\n')
+        self.ledger('gate', ok=False)
+        artifact.unlink()
+        self.ledger('gate', ok=False)
+
+    def test_check_cannot_modify_a_registered_artifact(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('done\n')
+        self.accept('T1', ['a.txt'])
+        artifact = self.run / 'final-artifact.txt'
+        artifact.write_text('approved\n')
+        self.ledger('artifact', '--artifact', str(artifact.relative_to(self.project)))
+        script = 'from pathlib import Path; Path(' + repr(str(artifact)) + ').write_text("changed\\n")'
+        self.ledger('check', '--criterion', 'AC1', '--', sys.executable, '-c', script, ok=False)
+        self.ledger('gate', ok=False)
+
+    def test_later_failed_review_overrides_prior_pass(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('done\n')
+        self.accept('T1', ['a.txt'], risk='medium')
+        self.check('AC1')
+        self.ledger('review', '--kind', 'task', '--task', 'T1', '--report', self.report('review-1.md'))
+        self.ledger('review', '--kind', 'integrated', '--report', self.report('integrated.md'))
+        self.ledger('gate')
+        failed = self.report('review-2.md', 'status: fail\nUnresolved finding.\n')
+        self.ledger('review', '--kind', 'task', '--task', 'T1', '--report', failed, ok=False)
+        self.ledger('gate', ok=False)
+        unverified = self.report('review-unverified.md', 'status: unverified\nRuntime unavailable.\n')
+        self.ledger('review', '--kind', 'task', '--task', 'T1', '--report', unverified, ok=False)
+        self.ledger('gate', ok=False)
+        self.ledger('review', '--kind', 'task', '--task', 'T1', '--report', self.report('review-3.md'))
+        self.ledger('gate')
+
 
 if __name__ == '__main__':
     unittest.main()

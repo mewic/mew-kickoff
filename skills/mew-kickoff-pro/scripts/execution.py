@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,12 @@ def require(condition, message):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def file_state(path):
+    require(path.is_file() and not path.is_symlink() and stat.S_ISREG(path.stat().st_mode),
+            'artifact must be a regular file')
+    return dict(type='file', mode=stat.S_IMODE(path.stat().st_mode), sha256=sha(path.read_bytes()))
 
 
 def git(project, *args):
@@ -63,12 +70,17 @@ def tree(project, plan_rel, run_rel):
         if not path.exists():
             continue
         require(path.is_file(), 'non-file artifact requires explicit handling: ' + name)
-        result[name] = sha(path.read_bytes())
+        result[name] = file_state(path)
     return result
 
 
 def fingerprint(files):
     return sha(json.dumps(files, sort_keys=True, separators=(',', ':')).encode())
+
+
+def evidence_fingerprint(ledger):
+    return fingerprint(dict(candidate=ledger['candidate'], artifacts={a['path']: a['state']
+                                                                   for a in ledger['artifacts']}))
 
 
 def copy_snapshot(project, run, label, paths):
@@ -89,6 +101,25 @@ def report_hash(project, run_rel, name):
     return sha(path.read_bytes())
 
 
+def run_files(project, run):
+    result = set()
+    for path in run.rglob('*'):
+        require(not path.is_symlink(), 'symlink inside run is unsupported')
+        if path.is_file():
+            result.add(path.relative_to(project).as_posix())
+        else:
+            require(path.is_dir(), 'unsupported run entry')
+    return result
+
+
+def artifacts_match(project, ledger):
+    try:
+        return all(file_state(safe_path(project, item['path'])) == item['state']
+                   for item in ledger['artifacts'])
+    except (ValueError, OSError):
+        return False
+
+
 def load(project, plan_id, run_id):
     require(approval.identifier(run_id), 'invalid run ID')
     run_rel = 'docs/plans/mew-kickoff-pro/reports/' + plan_id + '/' + run_id
@@ -97,7 +128,7 @@ def load(project, plan_id, run_id):
     path = run / 'ledger.json'
     require(path.is_file() and not path.is_symlink(), 'missing execution ledger')
     ledger = json.loads(path.read_text())
-    require(ledger['schema'] == 1 and ledger['plan_id'] == plan_id and ledger['run_id'] == run_id
+    require(ledger['schema'] == 2 and ledger['plan_id'] == plan_id and ledger['run_id'] == run_id
             and ledger['run_rel'] == run_rel, 'ledger identity mismatch')
     return run, ledger
 
@@ -108,7 +139,8 @@ def approval_check(project, plan, plan_id, session, run_id=None):
     return original, contract, body, current
 
 
-def verify(project, plan, plan_id, run_id, session, ledger, allow_changes=False, allow_verified=False):
+def verify(project, plan, plan_id, run_id, session, ledger, allow_changes=False, allow_verified=False,
+           allow_artifact_change=None):
     if allow_verified:
         _, contract, _, current_digest = approval.read_plan(plan, project, plan_id)
         require(contract['state'] in ('executing', 'verified')
@@ -129,8 +161,17 @@ def verify(project, plan, plan_id, run_id, session, ledger, allow_changes=False,
         for name, digest in item['changed'].items():
             archived = ledger['run_rel'] + '/snapshots/' + item['task'] + '/' + name
             if digest is not None:
-                require(safe_path(project, archived).is_file() and sha((project / archived).read_bytes()) == digest,
+                require(file_state(safe_path(project, archived)) == digest,
                         'snapshot changed: ' + name)
+    for name in ledger['baseline_dirty']:
+        if name in ledger['baseline']:
+            archived = ledger['run_rel'] + '/snapshots/base/' + name
+            require(file_state(safe_path(project, archived)) == ledger['baseline'][name],
+                    'baseline snapshot changed: ' + name)
+    for artifact in ledger['artifacts']:
+        if artifact['path'] != allow_artifact_change:
+            require(file_state(safe_path(project, artifact['path'])) == artifact['state'],
+                    'registered artifact changed: ' + artifact['path'])
     return current
 
 
@@ -138,15 +179,29 @@ def validate_gate(project, plan, plan_id, run_id, session):
     run, ledger = load(project, plan_id, run_id)
     verify(project, plan, plan_id, run_id, session, ledger, allow_verified=True)
     require(ledger['tasks'], 'no accepted tasks')
-    candidate = fingerprint(ledger['candidate'])
+    known = {ledger['run_rel'] + '/ledger.json'}
+    known.update(item['report'] for item in ledger['tasks'])
+    known.update(item['report'] for item in ledger['checks'])
+    known.update(item['report'] for item in ledger['reviews'])
+    known.update(item['path'] for item in ledger['artifacts'])
+    known.update(ledger['run_rel'] + '/snapshots/base/' + name for name in ledger['baseline_dirty']
+                 if name in ledger['baseline'])
+    known.update(ledger['run_rel'] + '/snapshots/' + item['task'] + '/' + name
+                 for item in ledger['tasks'] for name, state in item['changed'].items() if state is not None)
+    present = run_files(project, run)
+    require(present == known, 'run files differ; unregistered=' + repr(sorted(present - known))
+            + ' missing=' + repr(sorted(known - present)))
+    candidate = evidence_fingerprint(ledger)
     for criterion in ledger['criteria']:
-        require(any(e['criterion'] == criterion and e['candidate'] == candidate and e['passed']
-                    for e in ledger['checks']),
-                'mandatory criterion lacks current passing evidence: ' + criterion)
+        matching = [e for e in ledger['checks'] if e['criterion'] == criterion and e['candidate'] == candidate]
+        require(matching and matching[-1]['passed'],
+                'mandatory criterion lacks latest current passing evidence: ' + criterion)
     for item in ledger['checks']:
-        if item['candidate'] == candidate:
-            require(report_hash(project, ledger['run_rel'], item['report']) == item['report_hash'],
-                    'check evidence changed: ' + item['criterion'])
+        require(report_hash(project, ledger['run_rel'], item['report']) == item['report_hash'],
+                'check evidence changed: ' + item['criterion'])
+    for item in ledger['reviews']:
+        require(report_hash(project, ledger['run_rel'], item['report']) == item['report_hash'],
+                'review evidence changed: ' + item['kind'])
     risks = {item['risk'] for item in ledger['tasks']}
     required = [('task', item['task']) for item in ledger['tasks'] if item['risk'] in ('medium', 'high')]
     if risks.intersection(('medium', 'high')):
@@ -154,15 +209,17 @@ def validate_gate(project, plan, plan_id, run_id, session):
     if 'high' in risks:
         required.append(('security', None))
     for kind, task in required:
-        require(any(r['kind'] == kind and r['task'] == task and r['candidate'] == candidate
-                    and report_hash(project, ledger['run_rel'], r['report']) == r['report_hash']
-                    for r in ledger['reviews']), 'missing current independent review: ' + kind + ' ' + str(task))
+        matching = [r for r in ledger['reviews'] if r['kind'] == kind and r['task'] == task
+                    and r['candidate'] == candidate]
+        require(matching and matching[-1]['passed'],
+                'missing latest current independent pass: ' + kind + ' ' + str(task))
     return ledger
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('init', 'dispatch', 'accept', 'verify', 'rebind', 'check', 'review', 'gate'))
+    parser.add_argument('command', choices=('init', 'dispatch', 'accept', 'verify', 'rebind',
+                                            'artifact', 'check', 'review', 'gate'))
     for name in ('project', 'plan', 'plan-id', 'run-id', 'session'):
         parser.add_argument('--' + name, required=True)
     parser.add_argument('--criteria')
@@ -176,6 +233,7 @@ def main():
     parser.add_argument('--previous-session')
     parser.add_argument('--criterion')
     parser.add_argument('--kind', choices=('task', 'integrated', 'security'))
+    parser.add_argument('--artifact')
     args, command_tail = parser.parse_known_args()
     try:
         project = Path(args.project).resolve(strict=True)
@@ -205,12 +263,12 @@ def main():
             dirty.discard(plan_rel)
             dirty = {x for x in dirty if not x.startswith(run_rel + '/')}
             copy_snapshot(project, run, 'base', dirty)
-            ledger = dict(schema=1, plan_id=args.plan_id, run_id=args.run_id, run_rel=run_rel,
+            ledger = dict(schema=2, plan_id=args.plan_id, run_id=args.run_id, run_rel=run_rel,
                           plan_rel=plan_rel, revision=contract['revision'], decision_digest=contract['ready_digest'],
                           session=args.session, base_head=git(project, 'rev-parse', 'HEAD').decode().strip(),
                           baseline=baseline, candidate=baseline, baseline_dirty=sorted(dirty),
                           criteria=criteria, budget=args.budget, reserve=args.reserve,
-                          dispatches=[], tasks=[], checks=[], reviews=[])
+                          dispatches=[], tasks=[], artifacts=[], checks=[], reviews=[])
             atomic_json(run / 'ledger.json', ledger)
             original, contract, body, current = approval.read_plan(plan, project, args.plan_id)
             approval.apply('start', contract, current, args.session, args.run_id, None)
@@ -234,7 +292,8 @@ def main():
             else:
                 require(args.command == 'check' or not command_tail, 'unexpected trailing arguments')
                 current = verify(project, plan, args.plan_id, args.run_id, args.session, ledger,
-                                 allow_changes=args.command == 'accept')
+                                 allow_changes=args.command == 'accept',
+                                 allow_artifact_change=args.artifact if args.command == 'artifact' else None)
                 candidate = fingerprint(ledger['candidate'])
                 if args.command == 'dispatch':
                     require(approval.identifier(args.task), 'invalid task ID')
@@ -263,17 +322,32 @@ def main():
                                                 candidate=fingerprint(new), changed=changed,
                                                 report=args.report, report_hash=digest))
                     ledger['candidate'] = new
+                elif args.command == 'artifact':
+                    require(args.artifact and args.artifact.startswith(run_rel + '/'),
+                            'artifact must be inside this run')
+                    reserved = {run_rel + '/ledger.json'}
+                    reserved.update(item['report'] for item in ledger['tasks'] + ledger['checks'] + ledger['reviews'])
+                    require(args.artifact not in reserved and '/snapshots/' not in args.artifact
+                            and not Path(args.artifact).name.startswith('check-'),
+                            'artifact path is reserved for control evidence')
+                    state = file_state(safe_path(project, args.artifact))
+                    previous = [a for a in ledger['artifacts'] if a['path'] == args.artifact]
+                    if previous:
+                        previous[0]['state'] = state
+                    else:
+                        ledger['artifacts'].append(dict(path=args.artifact, state=state))
                 elif args.command == 'check':
                     command = command_tail
                     if command and command[0] == '--':
                         command = command[1:]
                     require(args.criterion in ledger['criteria'] and command, 'check needs mandatory criterion and command')
                     result = subprocess.run(command, cwd=project, capture_output=True, text=True)
-                    unchanged = tree(project, plan_rel, run_rel) == current
+                    unchanged = tree(project, plan_rel, run_rel) == current and artifacts_match(project, ledger)
                     name = run_rel + '/check-' + args.criterion + '-' + uuid.uuid4().hex + '.txt'
                     (project / name).write_text('command: ' + json.dumps(command) + '\nexit: ' + str(result.returncode)
                                                 + '\nstdout:\n' + result.stdout + '\nstderr:\n' + result.stderr)
-                    ledger['checks'].append(dict(criterion=args.criterion, candidate=candidate,
+                    ledger['checks'].append(dict(criterion=args.criterion,
+                                                 candidate=evidence_fingerprint(ledger),
                                                  report=name, report_hash=report_hash(project, run_rel, name),
                                                  passed=result.returncode == 0 and unchanged,
                                                  exit_code=result.returncode))
@@ -284,13 +358,20 @@ def main():
                     else:
                         require(args.task is None, 'integrated review has no task ID')
                     path = safe_path(project, args.report)
-                    require(path.read_text().lstrip().startswith('status: pass\n'), 'review report must state status: pass')
-                    ledger['reviews'].append(dict(kind=args.kind, task=args.task, candidate=candidate,
-                                                  report=args.report, report_hash=report_hash(project, run_rel, args.report)))
+                    report_text = path.read_text().lstrip()
+                    passed = report_text.startswith('status: pass\n')
+                    require(passed or report_text.startswith(('status: fail\n', 'status: unverified\n')),
+                            'review report must state status: pass, fail or unverified')
+                    ledger['reviews'].append(dict(kind=args.kind, task=args.task,
+                                                  candidate=evidence_fingerprint(ledger),
+                                                  report=args.report, report_hash=report_hash(project, run_rel, args.report),
+                                                  passed=passed))
                 atomic_json(run / 'ledger.json', ledger)
                 if args.command == 'check':
                     require(unchanged, 'check modified candidate; evidence invalid; see ' + name)
                     require(result.returncode == 0, 'check failed; see ' + name)
+                if args.command == 'review':
+                    require(passed, 'review failed; see ' + args.report)
         print(json.dumps(dict(status='ok', command=args.command, run=run_rel)))
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, 'BLOCKED: ' + str(error) + '\n')
