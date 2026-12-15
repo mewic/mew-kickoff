@@ -1,0 +1,9 @@
+# Pro role contracts
+
+These are canonical, host-neutral contracts, not native agent definitions. Read this file together with the selected contract. The active adapter provides any required wrapper and model/effort settings. A matching filename alone is not evidence that a host ran that role. Never substitute a legacy role. Record requested and observed identities separately; hidden runtime identity is unverified.
+
+Every dispatch supplies the approved plan identity and revision, verbatim Global Constraints, bounded task or binding criteria, applicable references, interfaces, authorized sources and destinations, permitted actions, risk, verification commands, budget and stop rules, isolated working location and project-relative report path. Missing approval or a material decision blocks production. Do not infer approval from preferences or prior chat. Work only on assigned files; other workers may be active, so preserve their changes.
+
+All roles retain the active session model outside Claude Code. Only the Claude adapter selects a family. Never switch provider/model to obtain an effort level. Do not spawn nested agents, perform unapproved external writes, send live outbound messages or move sensitive data out of the authorized project. Use primary sources for research and record uncertainty. Stop at the budget or a repeated failure without new evidence; do not improvise scope.
+
+Write the full report to the dispatched run path: result, evidence for each assigned criterion, commands and exit codes, concise failure excerpts, artifact identity or fingerprint, findings, deviations, blockers and mandatory items not verified. Never invent verification or agent results. Reply in at most 150 words with status, report path and the next review focus. Missing evidence is incomplete.

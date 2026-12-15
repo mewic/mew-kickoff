@@ -1,0 +1,5 @@
+interface:
+  display_name: "Mew Kickoff Pro"
+  short_description: "Discuss, approve, execute and verify a portable plan"
+policy:
+  allow_implicit_invocation: false
