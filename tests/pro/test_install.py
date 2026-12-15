@@ -1,10 +1,12 @@
 """Private installer checks in disposable homes only."""
+import importlib.util
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from tests.pro.test_identity import discover, snapshot
 
@@ -142,6 +144,34 @@ class InstallTests(unittest.TestCase):
         self.run_installer('--clients', 'codex,antigravity', '--repo', str(alternate),
                            env=env, success=False)
         self.assertEqual(snapshot(self.home), before)
+
+    def test_failed_owned_link_replacement_restores_and_allows_retry(self):
+        self.run_installer('--clients', 'codex')
+        before = snapshot(self.home)
+        alternate = Path(self.temp.name) / 'alternate'
+        shutil.copytree(REPO / 'skills/mew-kickoff-pro', alternate / 'skills/mew-kickoff-pro')
+        shutil.copytree(REPO / 'agents/pro', alternate / 'agents/pro')
+        spec = importlib.util.spec_from_file_location('install_pro', REPO / 'scripts/install_pro.py')
+        installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installer)
+        original = Path.symlink_to
+        failed = False
+
+        def fail_once(path, target, *args, **kwargs):
+            nonlocal failed
+            if path.name.startswith('mew-pro-worker.toml') and not failed:
+                failed = True
+                raise OSError('simulated single symlink creation failure')
+            return original(path, target, *args, **kwargs)
+
+        with mock.patch.object(Path, 'symlink_to', fail_once):
+            with self.assertRaisesRegex(OSError, 'simulated single symlink creation failure'):
+                installer.transact(self.home, alternate, ('codex',), False)
+        self.assertTrue(failed)
+        self.assertEqual(snapshot(self.home), before)
+        self.run_installer('--clients', 'codex', '--repo', str(alternate))
+        self.run_installer('--clients', 'codex', '--remove')
+        self.assertEqual(snapshot(self.home), self.baseline)
 
     def test_missing_required_dependency_fails_without_writes(self):
         env = os.environ.copy()

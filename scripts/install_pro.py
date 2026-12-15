@@ -126,6 +126,11 @@ def transact(home, repo, selected, remove):
     temp_marker = home / (MARKER + '.tmp')
     if temp_marker.is_symlink() or temp_marker.exists():
         raise ValueError(f'foreign temporary install record: {temp_marker}')
+    staged_links = {dest: dest.with_name(dest.name + '.mew-pro-tmp')
+                    for dest, target in changes.items() if target is not None}
+    for staged in staged_links.values():
+        if staged.is_symlink() or staged.exists():
+            raise ValueError(f'foreign temporary Pro entry: {staged}')
     try:
         for dest, target in changes.items():
             if target is not None:
@@ -134,10 +139,15 @@ def transact(home, repo, selected, remove):
                         parent.mkdir()
                         newly_created.append(parent)
                         created_dirs.append(str(parent))
-            if dest.is_symlink():
+                staged = staged_links[dest]
+                staged.symlink_to(target, target_is_directory=dest.name == 'mew-kickoff-pro')
+                try:
+                    os.replace(staged, dest)
+                finally:
+                    if staged.is_symlink():
+                        staged.unlink()
+            else:
                 dest.unlink()
-            if target is not None:
-                dest.symlink_to(target, target_is_directory=dest.name == 'mew-kickoff-pro')
             completed.append(dest)
             # Fault injection is used only by the disposable-home regression check.
             fault = os.environ.get('MEW_PRO_TEST_FAIL_AFTER')
