@@ -1,14 +1,19 @@
 """Scoped execution-ledger behavior in a disposable project."""
 import json
+import contextlib
+import io
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from test_approval import document, PLAN_ID, SCRIPT as APPROVAL
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'skills/mew-kickoff-pro/scripts/execution.py'
+sys.path.insert(0, str(SCRIPT.parent))
+import execution
 
 
 class ExecutionTests(unittest.TestCase):
@@ -46,6 +51,21 @@ class ExecutionTests(unittest.TestCase):
 
     def init(self, criteria='AC1', budget=4, reserve=1):
         self.ledger('init', '--criteria', criteria, '--budget', str(budget), '--reserve', str(reserve))
+
+    def test_invalid_plan_and_run_ids_reject_before_directory_creation(self):
+        for plan_id, run_id in (('bad/plan', self.run_id), (PLAN_ID, 'bad/run')):
+            with self.subTest(plan_id=plan_id, run_id=run_id):
+                args = ['execution.py', 'init', '--project', str(self.project),
+                        '--plan', str(self.plan.relative_to(self.project)), '--plan-id', plan_id,
+                        '--run-id', run_id, '--session', 'execute-1', '--criteria', 'AC1',
+                        '--budget', '4', '--reserve', '1']
+                with mock.patch.object(execution, 'new_directory') as create, \
+                     mock.patch.object(sys, 'argv', args), \
+                     contextlib.redirect_stderr(io.StringIO()), \
+                     self.assertRaises(SystemExit) as stopped:
+                    execution.main()
+                self.assertEqual(stopped.exception.code, 1)
+                create.assert_not_called()
 
     def report(self, name, contents='status: pass\nReviewed file content and checks.\n'):
         path = self.run / name

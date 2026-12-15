@@ -299,6 +299,7 @@ def main():
                 'project must be the Git worktree root')
         plan = safe_path(project, args.plan)
         plan_rel = args.plan
+        require(approval.identifier(args.run_id), 'invalid run ID')
         run_rel = 'docs/plans/mew-kickoff-pro/reports/' + args.plan_id + '/' + args.run_id
         if args.command == 'init':
             _, contract, body, _ = approval_check(project, plan, args.plan_id, args.session)
