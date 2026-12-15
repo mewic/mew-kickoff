@@ -1,25 +1,72 @@
 # Execute an approved Pro plan
 
-Read the selected Pro plan, its bound project references, `roles/README.md`, the needed role contracts and the active host adapter. Keep the approved plan's wording and criteria in the brief. Execution begins in a fresh session with the user's selected provider and model. The approval helper checks identity, revision and state; it does not grant permission by itself. Do not start from a prior chat, preference, deferred plan or legacy plan.
+Require a fresh session, the user's selected provider/model and an explicitly selected Pro plan. Read its bound references, active adapter, `roles/README.md` and only the needed contracts. Stop on a missing, deferred, stale or incompatible agreement. Never infer approval from chat, preferences or a legacy plan.
 
-## Start and ledger
+## Quick example
 
-Use `scripts/execution.py` with `--project`, `--plan`, `--plan-id`, `--run-id` and `--session` on every command. The plan path is project-relative and its filename stem is the ID. Choose an unused run ID. `init --criteria AC1,AC2 --budget N --reserve 2` checks the approved revision, creates the run directory exclusively and starts it. Enumerate **every** mandatory criterion from the decision-bearing plan; a missing criterion is an incomplete run. The reserved dispatches are for final independent reviews. Keep the run directory and snapshots inside the authorized project. Never force-clean a dirty or unretained worktree.
+From the project root, set `PRO` to this skill directory, `ID` to the selected filename stem, `SESSION` to the actual fresh session label and `RUN_ID` to an unused run ID. IDs use 1–128 letters, digits, underscores, dots or hyphens, starting alphanumeric. Use private files and serialize ledger commands. Run one step at a time and stop on error.
 
-The ledger records the base Git commit, approval digest, initial dirty/new files, each dispatch base, each accepted task's exact changed paths, file modes and content hashes, report, risk and integrated candidate. Snapshots preserve accepted dirty and new file bytes and modes; Git retains committed bases. A deleted path is recorded as absent. If a file is ignored by Git but belongs in the deliverable, stop and arrange explicit tracking before relying on this ledger. A non-Git project needs a versioned artifact or equivalent content fingerprint and a separate evidence gate; this Git helper must not pretend to cover it.
+This example assumes one approved low-risk label correction in `a.txt`, one AC row, no separate artifact and one worker start. Use the approved budget and criteria for your plan. The shell functions also serve the examples below.
 
-## Dispatch and accept
+```sh
+umask 077
+PLAN="docs/plans/mew-kickoff-pro/$ID.md"
+RUN="docs/plans/mew-kickoff-pro/reports/$ID/$RUN_ID"
+pro_state() {
+  python3 "$PRO/scripts/approval.py" "$1" "$PLAN" --project . --plan-id "$ID" --session "$SESSION" --run-id "$RUN_ID"
+}
+pro_run() {
+  python3 "$PRO/scripts/execution.py" --project . --plan "$PLAN" --plan-id "$ID" --run-id "$RUN_ID" --session "$SESSION" "$@"
+}
+pro_state check
+pro_run init --budget 1 --reserve 0
+pro_run dispatch --task T1
+```
 
-Before each worker, run `dispatch --task TASK`. Respect the plan's agent and fix budgets; a budget stop is incomplete. Send one bounded brief with the Pro role and actual host identity, approved plan ID/revision, exact task and criteria, project-relative sources and destinations, touched interfaces, dependencies, risk, permitted actions, verification commands, stop rules and a report path in this run. Include the verbatim Global Constraints when the plan requires them. The worker cannot delegate, write to an unapproved external destination or move sensitive data outside the project. Its reply is at most 150 words and names blockers and unverified mandatory items; the full report stays in the run directory.
+Only now start the worker. Inspect the approved edit and its actual `$RUN/T1.md` report. For this example the entire expected file is `Welcome` with one trailing newline.
 
-For concurrent writing tasks, use separate worktrees. Otherwise serialize. Before accepting, inspect actual relevant hunks (`git diff` against the dispatch base and any staged diff), read all new file content, and examine the worker's commands, exit codes and failure excerpts. A diffstat or a passing test count alone is insufficient. Integrate the accepted work into the private integration worktree; preserve each worker's dirty/new files and retain its recoverable outcome. `accept --task TASK --risk low|medium|high --report RUN_REPORT --paths path1 path2` requires the declared changed paths to match the actual integrated change, then snapshots them. Dispatch dependent tasks only after accepted predecessors appear in this candidate. If a task changed after dispatch for an unknown reason, inspect it before accepting; never use `accept` to erase a stale-ledger warning.
+```sh
+pro_run accept --task T1 --risk low --report "$RUN/T1.md" --paths a.txt
+pro_run check --criterion AC1 -- python3 -c 'from pathlib import Path; assert Path("a.txt").read_bytes() == b"Welcome\n"'
+pro_run gate
+pro_state verified
+pro_state delivered
+```
 
-For a stopped or resumed run, `verify` compares current files, plan identity, approval, registered artifacts and reports with the ledger. On mismatch, stop and inspect the worktree; do not delete or reset it. After successful verification, `rebind --previous-session OLD --session NEW` binds a new execution session to the same run. A failed or interrupted rebind requires manual inspection of both the plan and ledger before continuing. A changed agreement needs `revise` and renewed approval, not recovery.
+## Scope and recovery
 
-## Review and final candidate
+`init` alone creates a private run, snapshots approved inputs and moves approved → executing. It derives every mandatory ID from the approved `| AC1 | … |` rows. Optional `--criteria AC1,AC2` must match exactly. Use the plan's total dispatch cap and reserve capacity for final reviews. A failed or interrupted transition requires inspection of both records. Never reset, force-clean or silently migrate an old run.
 
-Low risk uses the worker's scoped verification and final assessment. Medium and high risk also require an independent task reviewer with scoped checks. Review integrated behavior for any medium or high task. High risk adds an independent security review. Record independent reports using `review --kind task --task TASK --report RUN_REPORT`, `review --kind integrated --report RUN_REPORT`, or `review --kind security --report RUN_REPORT`; each report begins `status: pass`, `status: fail` or `status: unverified` and states the checked candidate, findings and limits. The ledger preserves a separate immutable copy of every attempt, so a corrected reviewer may reuse the requested report path. Failed and unverified reports stay in the ledger; the latest result for each required review must pass. An unrecorded change to the latest source report blocks completion. A self-written marker is not an independent review. Resolve findings and fixes before the complete suite.
+- **Git** requires a committed worktree root. `paths` lists exact authorized files including future additions. The ledger keeps the base commit, approved files' original bytes and modes, accepted changes including deletions, and dispatch and integration fingerprints. Snapshots are private copies. Use the recorded modes when recovering. An aggregate of index identities and filesystem metadata detects ordinary out-of-scope edits without saving unrelated names or contents. It excludes Pro control storage and untracked ignored files. Check actual diffs and any ignored deliverables explicitly.
+- **Artifacts** in the approved `artifacts` list are required. Use an authorized project path or a literal `$RUN/exports/name` in the plan. The latter expands to this run's project-relative export. With `paths: []`, only run exports are covered. This works without Git and never enumerates the project. Accept each export as a changed file. No unrelated edit is needed.
+- **Resume** with `pro_run verify` using the recorded identity. It checks approval, files, snapshots and task reports. Stop on discrepancies and preserve work. After verification, set `SESSION` to the actual new ID and use `pro_run rebind --previous-session OLD`. Reopen changed decisions through `revise` and obtain renewed approval.
 
-Run each criterion's actual command against the current candidate with `check --criterion AC1 -- COMMAND ARG...`. The helper records the command, exit code and output in the run. For each criterion, the latest result on this candidate must pass; an earlier pass cannot mask a later failure. Load `checks/README.md` and only its applicable guides. Include real exports or links, negative cases, the final user path and independent artifact critique with the three-unsuccessful-round stop. If a final artifact lives in the run directory, register it using `artifact --artifact PROJECT_RELATIVE_PATH` before running its checks. Register a revised artifact again, then rerun affected checks and reviews. Unknown run files block the gate; control logs, reports and snapshots are registered by their own commands. Recheck revised artifacts themselves. A later accepted edit or artifact update invalidates older check and review evidence by candidate fingerprint. A missing file, changed executable mode, inverted condition with the same diffstat, stale result, broken test after a late fix, inaccessible artifact or unverified mandatory outcome blocks completion.
+## Dispatch and integrate
 
-After fixes, run the complete planned suite once on the assembled final candidate, and record its output under the applicable criteria. `gate` checks every declared criterion, accepted task, current files, report hash and risk review. The approval helper's `verified` and `delivered` transitions also call this gate. Only mark verified after checking the actual candidate and all binding criteria; deliver only the result that was verified. A failed gate leaves the run incomplete. Use `summary.md` on every exit, including blocked or deferred runs: report outcomes, tasks and criteria passed/total, evidence, findings, elapsed time, actual agent/fix counts, requested and observed model/effort, and input/cache write/cache read/output usage or `unknown`. Put the summary in the plan's non-authoritative observations or chat as instructed there; do not create an unregistered run file after the gate. Do not infer savings or price from raw token totals.
+Before **every** worker start or retry, reserve it with `pro_run dispatch --task T1`. Include the Pro role, actual host identity, plan ID/revision, verbatim Global Constraints, bounded task, criteria, dependencies, risk, interfaces, permitted sources/actions/destinations, checks, stop rules and report path. No nested delegation, unapproved external writes or sensitive data leaving the project. Require full local evidence and a reply of at most 150 words naming blockers and unverified mandatory items. Use separate worktrees for concurrent writers. Otherwise serialize.
+
+Inspect actual hunks against the dispatch base including staged changes, all new content, worker commands, exit codes and concise failure excerpts. Integrate accepted work before dependent dispatches. Preserve uncommitted files and unretained worktrees. `accept` requires every actual changed path. Before acceptance a retry uses the same task ID and a new reservation. After acceptance, dispatch and accept corrections with a fresh ID such as `T1-fix1`, linked to T1 in its report. Keep the original planned task count. Never accept unexplained drift.
+
+## Reviews and mixed work
+
+Reserve each independent start, including every retry, with `pro_run dispatch --review R1` and a unique ID. Add `--final-review` for final reviewers to use reserved capacity. One actual start may supply distinct reports for several duties on the same candidate. The artifact critic requires a separate start with only the final artifacts, binding criteria and authorized references. Load `checks/README.md` and applicable guides. Every declared artifact needs independent critique even at low risk.
+
+For example, after `pro_state check`, use `pro_run init --budget 5 --reserve 3` and `pro_run dispatch --task T1` for a high-risk edit plus export. After worker verification and integration, use the following commands. Stop after each dispatch to obtain the real independent reports. For export-only work omit `a.txt` and its criterion, then apply the approved risk level.
+
+```sh
+pro_run accept --task T1 --risk high --report "$RUN/T1.md" --paths a.txt "$RUN/exports/offer.txt"
+pro_run dispatch --review R1 --final-review
+pro_run review --review R1 --kind task --task T1 --report "$RUN/task.md"
+pro_run review --review R1 --kind integrated --report "$RUN/integrated.md"
+pro_run review --review R1 --kind security --report "$RUN/security.md"
+pro_run dispatch --review C1 --final-review
+pro_run review --review C1 --kind artifact --report "$RUN/critique.md"
+```
+
+Low risk uses worker verification and final assessment. Medium and high require scoped independent task checks and integrated review. High adds independent security review. Use separate starts where required. Each review source at the run root begins `status: pass`, `status: fail` or `status: unverified` and identifies the candidate, observations, findings and limits. A corrected report for the same duty may reuse its path. Archives retain all attempts. No self-certification. After three failed or unverified critiques across exports, stop incomplete. Respect earlier budget or repeated-failure stops.
+
+## Final candidate
+
+Resolve findings before the complete suite. For each mandatory criterion run `pro_run check --criterion AC1 -- COMMAND ARG...` using its approved, read-only command. Use sanitized arguments and bounded UTF-8 output without credentials or private data. Record reproducible commands and concise observations in authorized task reports or plan observations. The helper streams output, retaining only the command digest, result and exit code. A failed launch, invalid encoding, interruption, changed candidate or later failure invalidates an earlier pass.
+
+Recheck actual revised artifacts. After any accepted edit rerun checks and required reviews against the assembled candidate. Only the latest result per duty and criterion on that candidate counts. Missing evidence, inaccessible revisions, unknown run files and changed evidence block completion. Run `pro_run gate`, then `pro_state verified` and `pro_state delivered` only for the actual result. Both transitions repeat the gate. Use `summary.md` on every exit, including blocked and incomplete runs. Write the summary in plan observations or chat.

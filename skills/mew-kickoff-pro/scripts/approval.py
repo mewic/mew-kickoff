@@ -10,7 +10,7 @@ import tempfile
 START = '<!-- mew-pro-contract\n'
 END = '\n-->\n'
 RECORDS = '<!-- mew-pro-records -->'
-FIELDS = {'skill', 'plan_id', 'revision', 'state', 'planning_session', 'references',
+FIELDS = {'skill', 'plan_id', 'revision', 'state', 'planning_session', 'references', 'paths', 'artifacts',
           'open_decisions', 'pending_research', 'ready_digest', 'approval', 'execution'}
 STATES = {'draft', 'ready', 'deferred', 'approved', 'executing', 'verified', 'delivered'}
 BOUND = {'approved', 'executing', 'verified', 'delivered'}
@@ -37,6 +37,27 @@ def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 
+def criteria(body):
+    rows = re.findall(r'(?m)^[ \t]*\|[ \t]*(AC[0-9]+)[ \t]*\|', body.split(RECORDS, 1)[0])
+    require(rows and len(rows) == len(set(rows)), 'map every criterion once in a | AC1 | … | row')
+    return rows
+
+
+def validate_scope(contract):
+    paths, artifacts = contract['paths'], contract['artifacts']
+    require(paths or artifacts, 'declare authorized project files or required exports')
+    for name in paths + artifacts:
+        path = PurePosixPath(name)
+        require(not path.is_absolute() and '..' not in path.parts and path.parts
+                and '\\' not in name and ':' not in name and path.as_posix() == name
+                and '.git' not in path.parts and path.parts[:3] != ('docs', 'plans', 'mew-kickoff-pro'),
+                'require a project-relative file outside Pro control storage')
+        if name in paths:
+            require(path.parts[0] != '$RUN', 'declare run exports only in artifacts')
+        else:
+            require(name.startswith('$RUN/exports/'), 'artifact must be an authorized path or $RUN/exports/file')
+
+
 def read_plan(path, project, selected_id):
     require(re.fullmatch(r'\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*', selected_id),
             'select a compatible Pro plan ID')
@@ -56,13 +77,16 @@ def read_plan(path, project, selected_id):
     require(type(contract['revision']) is int and contract['revision'] >= 1, 'invalid revision')
     require(isinstance(contract['state'], str) and contract['state'] in STATES, 'invalid state')
     require(identifier(contract['planning_session']), 'invalid planning session')
-    for key in ('references', 'open_decisions', 'pending_research'):
+    for key in ('references', 'paths', 'artifacts', 'open_decisions', 'pending_research'):
         values = contract[key]
         require(isinstance(values, list) and all(isinstance(v, str) and v.strip() for v in values),
                 'invalid ' + key)
         require(len(set(values)) == len(values), 'duplicate ' + key)
     decision_text = body.split(RECORDS, 1)[0]
     require(decision_text.strip(), 'empty decision-bearing plan')
+    if contract['state'] != 'draft':
+        validate_scope(contract)
+        criteria(body)
     refs = {}
     for name in contract['references']:
         ref = PurePosixPath(name)
@@ -73,7 +97,7 @@ def read_plan(path, project, selected_id):
                 'reference escapes project or refers to its own plan')
         refs[name] = digest(target.read_bytes())
     binding = {key: contract[key] for key in ('skill', 'plan_id', 'revision', 'planning_session',
-                                            'references', 'open_decisions', 'pending_research')}
+                                            'references', 'paths', 'artifacts', 'open_decisions', 'pending_research')}
     binding.update(decisions=decision_text, reference_hashes=refs)
     current = digest(json.dumps(binding, sort_keys=True, ensure_ascii=False).encode('utf-8'))
     state = contract['state']
@@ -166,7 +190,7 @@ def save(path, original, contract, body):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('ready', 'approve', 'defer', 'revise', 'check', 'start', 'verified', 'delivered'))
+    parser.add_argument('command', choices=('ready', 'approve', 'defer', 'revise', 'check', 'verified', 'delivered'))
     parser.add_argument('plan', type=Path)
     parser.add_argument('--project', required=True, type=Path)
     parser.add_argument('--plan-id', required=True)
@@ -178,6 +202,9 @@ def main():
         project = args.project.resolve(strict=True)
         path = args.plan if args.plan.is_absolute() else project / args.plan
         original, contract, body, current = read_plan(path, project, args.plan_id)
+        if args.command == 'ready':
+            validate_scope(contract)
+            criteria(body)
         if args.command in {'verified', 'delivered'}:
             require(identifier(args.run_id), 'final transition requires a run ID')
             from execution import validate_gate

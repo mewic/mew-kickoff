@@ -2,6 +2,10 @@
 
 Copy only the template below into the unused reserved plan path. Replace PLAN_ID with its filename stem and PLANNING_SESSION with the actual opaque planning session ID. Fill applicable fields; use explicit `none` with a reason where needed, not unresolved placeholders. The contract comment must be first, with exactly one records marker. Do not add keys to the contract. Draft lists must name every open decision and pending research dependency; clear items only after resolving them in the agreement. Quick can collapse the headings to short prose and one mapping row, but keeps the contract and all applicable facts, permissions and checks. No required model IDs, absolute paths or dependence on prior chat.
 
+- List exact mutable files and any project files needed for candidate checks under `paths` at a Git worktree root. Include future additions. Only authorized files may be snapshotted. Keep Pro control storage out of this list.
+- List every final deliverable requiring critique in `artifacts`. Use a path also in `paths`, or the literal `"$RUN/exports/offer.txt"` for a run export. For export-only work including non-Git projects use `"paths": []` with those exports. A Quick label edit can use `"paths": ["label.txt"], "artifacts": []`.
+- Give each mandatory outcome exactly one row beginning `| AC1 |`, `| AC2 |` and so on, even in Quick. Include all worker starts, retries and independent reviews in the budget, with a final review reserve. A single low-risk edit without artifact critique can use budget 1 and reserve 0.
+
 ```markdown
 <!-- mew-pro-contract
 {
@@ -11,6 +15,8 @@ Copy only the template below into the unused reserved plan path. Replace PLAN_ID
   "state": "draft",
   "planning_session": "PLANNING_SESSION",
   "references": [],
+  "paths": ["label.txt"],
+  "artifacts": [],
   "open_decisions": [],
   "pending_research": [],
   "ready_digest": null,
@@ -39,7 +45,7 @@ User's chosen outcome:
 
 | Outcome / mandatory criterion | Success and failure examples | Task / owner | Dependencies | Touched interfaces | Risk | Permitted sources, actions and destinations | Check / expected result | Evidence destination |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| AC1 | Concrete positive and negative input → result | T1 / mew-pro-worker | none | project-relative artifact or interface | low/medium/high | bounded local reads/edits; external permissions explicit | runnable command or observable artifact check | docs/plans/mew-kickoff-pro/reports/PLAN_ID/RUN_ID/check.txt |
+| AC1 | Concrete positive and negative input → result | T1 / mew-pro-worker | none | project-relative artifact or interface | low/medium/high | bounded local reads/edits; external permissions explicit | runnable command or observable artifact check | docs/plans/mew-kickoff-pro/reports/PLAN_ID/RUN_ID/check-AC1-*.txt |
 
 Every required outcome has a check and evidence destination. RUN_ID is allocated at execution; substitute the same chosen unused run ID in all destinations. Include applicable artifact checks and final-candidate evidence, independent reviews by risk, sources/destinations and stop rules in each task brief. Declare input/data limits and any permitted external effects explicitly; absence of permission is not authorization.
 
