@@ -146,8 +146,8 @@ class ApprovalTests(unittest.TestCase):
         self.run_gate('start', ok=False, extra=('--run-id', '../escape'))
         self.run_gate('start', extra=('--run-id', 'run-1'))
         self.run_gate('verified', ok=False, extra=('--run-id', 'wrong-run'))
-        self.run_gate('verified', extra=('--run-id', 'run-1'))
-        self.run_gate('delivered', extra=('--run-id', 'run-1'))
+        self.run_gate('verified', ok=False, extra=('--run-id', 'run-1'))
+        self.run_gate('delivered', ok=False, extra=('--run-id', 'run-1'))
         self.run_gate('start', ok=False, extra=('--run-id', 'run-2'))
 
     def test_template_can_be_filled_and_ported_without_prior_chat(self):

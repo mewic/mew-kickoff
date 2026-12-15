@@ -178,6 +178,10 @@ def main():
         project = args.project.resolve(strict=True)
         path = args.plan if args.plan.is_absolute() else project / args.plan
         original, contract, body, current = read_plan(path, project, args.plan_id)
+        if args.command in {'verified', 'delivered'}:
+            require(identifier(args.run_id), 'final transition requires a run ID')
+            from execution import validate_gate
+            validate_gate(project, path, args.plan_id, args.run_id, args.session)
         apply(args.command, contract, current, args.session, args.run_id, args.approval)
         if args.command != 'check':
             save(path, original, contract, body)
