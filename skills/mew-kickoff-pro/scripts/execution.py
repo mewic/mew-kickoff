@@ -128,7 +128,7 @@ def load(project, plan_id, run_id):
     path = run / 'ledger.json'
     require(path.is_file() and not path.is_symlink(), 'missing execution ledger')
     ledger = json.loads(path.read_text())
-    require(ledger['schema'] == 2 and ledger['plan_id'] == plan_id and ledger['run_id'] == run_id
+    require(ledger['schema'] == 3 and ledger['plan_id'] == plan_id and ledger['run_id'] == run_id
             and ledger['run_rel'] == run_rel, 'ledger identity mismatch')
     return run, ledger
 
@@ -183,6 +183,7 @@ def validate_gate(project, plan, plan_id, run_id, session):
     known.update(item['report'] for item in ledger['tasks'])
     known.update(item['report'] for item in ledger['checks'])
     known.update(item['report'] for item in ledger['reviews'])
+    known.update(item['archive'] for item in ledger['reviews'])
     known.update(item['path'] for item in ledger['artifacts'])
     known.update(ledger['run_rel'] + '/snapshots/base/' + name for name in ledger['baseline_dirty']
                  if name in ledger['baseline'])
@@ -200,8 +201,12 @@ def validate_gate(project, plan, plan_id, run_id, session):
         require(report_hash(project, ledger['run_rel'], item['report']) == item['report_hash'],
                 'check evidence changed: ' + item['criterion'])
     for item in ledger['reviews']:
-        require(report_hash(project, ledger['run_rel'], item['report']) == item['report_hash'],
+        require(report_hash(project, ledger['run_rel'], item['archive']) == item['report_hash'],
                 'review evidence changed: ' + item['kind'])
+    latest_sources = {item['report']: item['report_hash'] for item in ledger['reviews']}
+    for name, digest in latest_sources.items():
+        require(report_hash(project, ledger['run_rel'], name) == digest,
+                'latest review report changed without a recorded rerun: ' + name)
     risks = {item['risk'] for item in ledger['tasks']}
     required = [('task', item['task']) for item in ledger['tasks'] if item['risk'] in ('medium', 'high')]
     if risks.intersection(('medium', 'high')):
@@ -263,7 +268,7 @@ def main():
             dirty.discard(plan_rel)
             dirty = {x for x in dirty if not x.startswith(run_rel + '/')}
             copy_snapshot(project, run, 'base', dirty)
-            ledger = dict(schema=2, plan_id=args.plan_id, run_id=args.run_id, run_rel=run_rel,
+            ledger = dict(schema=3, plan_id=args.plan_id, run_id=args.run_id, run_rel=run_rel,
                           plan_rel=plan_rel, revision=contract['revision'], decision_digest=contract['ready_digest'],
                           session=args.session, base_head=git(project, 'rev-parse', 'HEAD').decode().strip(),
                           baseline=baseline, candidate=baseline, baseline_dirty=sorted(dirty),
@@ -353,6 +358,7 @@ def main():
                                                  exit_code=result.returncode))
                 elif args.command == 'review':
                     require(args.kind and args.report, 'review kind and report required')
+                    require('/review-evidence/' not in args.report, 'review source cannot be an evidence archive')
                     if args.kind == 'task':
                         require(any(t['task'] == args.task for t in ledger['tasks']), 'reviewed task not accepted')
                     else:
@@ -362,9 +368,14 @@ def main():
                     passed = report_text.startswith('status: pass\n')
                     require(passed or report_text.startswith(('status: fail\n', 'status: unverified\n')),
                             'review report must state status: pass, fail or unverified')
+                    archive = run_rel + '/review-evidence/' + uuid.uuid4().hex + '.md'
+                    archive_path = project / archive
+                    archive_path.parent.mkdir(parents=True, exist_ok=True)
+                    archive_path.write_bytes(path.read_bytes())
                     ledger['reviews'].append(dict(kind=args.kind, task=args.task,
                                                   candidate=evidence_fingerprint(ledger),
-                                                  report=args.report, report_hash=report_hash(project, run_rel, args.report),
+                                                  report=args.report, archive=archive,
+                                                  report_hash=report_hash(project, run_rel, archive),
                                                   passed=passed))
                 atomic_json(run / 'ledger.json', ledger)
                 if args.command == 'check':

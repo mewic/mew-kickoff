@@ -246,6 +246,25 @@ class ExecutionTests(unittest.TestCase):
         self.ledger('review', '--kind', 'task', '--task', 'T1', '--report', self.report('review-3.md'))
         self.ledger('gate')
 
+    def test_corrected_review_can_reuse_report_path_without_losing_history(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('done\n')
+        self.accept('T1', ['a.txt'], risk='medium')
+        self.check('AC1')
+        self.ledger('review', '--kind', 'integrated', '--report', self.report('integrated.md'))
+        report = self.report('review.md', 'status: fail\nUnresolved finding.\n')
+        self.ledger('review', '--kind', 'task', '--task', 'T1', '--report', report, ok=False)
+        self.ledger('gate', ok=False)
+        self.report('review.md', 'status: pass\nFinding resolved.\n')
+        self.ledger('review', '--kind', 'task', '--task', 'T1', '--report', report)
+        self.ledger('gate')
+        records = json.loads((self.run / 'ledger.json').read_text())['reviews']
+        attempts = [item for item in records if item['kind'] == 'task']
+        self.assertNotEqual(attempts[0]['archive'], attempts[1]['archive'])
+        self.assertIn('status: fail', (self.project / attempts[0]['archive']).read_text())
+        self.assertIn('status: pass', (self.project / attempts[1]['archive']).read_text())
+
 
 if __name__ == '__main__':
     unittest.main()
