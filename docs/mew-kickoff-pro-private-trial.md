@@ -34,7 +34,7 @@ Supported client names: `codex`, `antigravity`, `grok`, `cursor`, `claude`. Repe
 | Cursor | `~/.cursor/skills/mew-kickoff-pro` | `~/.cursor/agents/mew-pro-*.md` |
 | Claude Code | `~/.claude/skills/mew-kickoff-pro` | `~/.claude/agents/mew-pro-*.md` |
 
-The Antigravity App and CLI share the `.gemini/config` discovery directories. Select that client once for both. The Pro and original names coexist in the same account and project. Installation does not change model preferences or invoke either skill.
+Codex uses the shared `~/.agents/skills/` directory. Grok and Cursor may discover the command there too. A Codex-only installation adds role links only to Codex and leaves all client defaults intact. Discovery does not invoke the skill. The Antigravity App and CLI share the `.gemini/config` discovery directories. Select that client once for both. The Pro and original names coexist in the same account and project. Installation does not change model preferences or invoke either skill.
 
 ## Native checks before a live trial
 

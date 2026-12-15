@@ -15,7 +15,7 @@ PLAN_ID = '2026-12-15-example'
 def document(workflow='Quick', paths=(), artifacts=('$RUN/exports/label.txt',)):
     contract = dict(skill='mew-kickoff-pro', plan_id=PLAN_ID, revision=1,
                     state='draft', planning_session='planning-1', references=[],
-                    paths=list(paths), artifacts=list(artifacts), ready_digest=None, approval=None, execution=None,
+                    paths=list(paths), artifacts=list(artifacts), tasks={'T1': 'low'}, ready_digest=None, approval=None, execution=None,
                     open_decisions=[], pending_research=[])
     return ('<!-- mew-pro-contract\n' + json.dumps(contract) + '\n-->\n'
             '# Agreement\nWorkflow: ' + workflow + '\n'

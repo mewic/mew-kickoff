@@ -23,7 +23,7 @@ pro_run init --budget 1 --reserve 0
 pro_run dispatch --task T1
 ```
 
-Only now start the worker. Inspect the approved edit and its actual `$RUN/T1.md` report. For this example the entire expected file is `Welcome` with one trailing newline.
+Only now start the worker. Require the worker report `$RUN/T1.md` to start with `status: pass` before acceptance. Inspect the edit and the evidence yourself. For this example the entire expected file is `Welcome` with one trailing newline.
 
 ```sh
 pro_run accept --task T1 --risk low --report "$RUN/T1.md" --paths a.txt
@@ -35,17 +35,17 @@ pro_state delivered
 
 ## Scope and recovery
 
-`init` alone creates a private run, snapshots approved inputs and moves approved → executing. It derives every mandatory ID from the approved `| AC1 | … |` rows. Optional `--criteria AC1,AC2` must match exactly. Use the plan's total dispatch cap and reserve capacity for final reviews. A failed or interrupted transition requires inspection of both records. Never reset, force-clean or silently migrate an old run.
+`init` alone creates a private run, snapshots approved inputs and moves approved → executing. It derives every mandatory ID from the approved `| AC1 | … |` rows. Optional `--criteria AC1,AC2` must match exactly. The approved `tasks` map fixes required task IDs and minimum risks, including corrections. Use the plan's total dispatch cap and reserve capacity for final reviews. A failed or interrupted transition requires inspection of both records. Never reset, force-clean or silently migrate an old run.
 
-- **Git** requires a committed worktree root. `paths` lists exact authorized files including future additions. The ledger keeps the base commit, approved files' original bytes and modes, accepted changes including deletions, and dispatch and integration fingerprints. Snapshots are private copies. Use the recorded modes when recovering. An aggregate of index identities and filesystem metadata detects ordinary out-of-scope edits without saving unrelated names or contents. It excludes Pro control storage and untracked ignored files. Check actual diffs and any ignored deliverables explicitly.
+- **Git** requires a committed worktree root. `paths` lists exact authorized files including future additions. The ledger keeps the base commit, approved files' original bytes and modes, accepted changes including deletions, and dispatch and integration fingerprints. Snapshots are private copies. Use the recorded modes when recovering. An aggregate of index identities and filesystem metadata detects ordinary out-of-scope edits without saving unrelated names or contents. It excludes Pro control storage and untracked ignored files. Check actual diffs and any ignored deliverables explicitly. The index entries for approved paths are part of the candidate. A staged version diverging from the working version blocks delivery. Preserve both and resolve deliberately.
 - **Artifacts** in the approved `artifacts` list are required. Use an authorized project path or a literal `$RUN/exports/name` in the plan. The latter expands to this run's project-relative export. With `paths: []`, only run exports are covered. This works without Git and never enumerates the project. Accept each export as a changed file. No unrelated edit is needed.
-- **Resume** with `pro_run verify` using the recorded identity. It checks approval, files, snapshots and task reports. Stop on discrepancies and preserve work. After verification, set `SESSION` to the actual new ID and use `pro_run rebind --previous-session OLD`. Reopen changed decisions through `revise` and obtain renewed approval.
+- **Resume** with `pro_run verify` using the recorded identity. It checks approval, files, snapshots and task reports. Stop on discrepancies and preserve work. After verification, set `SESSION` to the actual new ID and use `pro_run rebind --previous-session OLD`. A verified run can be rebound only to finish delivery after the gate passes again. It cannot resume production. Reopen changed decisions through `revise` and obtain renewed approval.
 
 ## Dispatch and integrate
 
 Before **every** worker start or retry, reserve it with `pro_run dispatch --task T1`. Include the Pro role, actual host identity, plan ID/revision, verbatim Global Constraints, bounded task, criteria, dependencies, risk, interfaces, permitted sources/actions/destinations, checks, stop rules and report path. No nested delegation, unapproved external writes or sensitive data leaving the project. Require full local evidence and a reply of at most 150 words naming blockers and unverified mandatory items. Use separate worktrees for concurrent writers. Otherwise serialize.
 
-Inspect actual hunks against the dispatch base including staged changes, all new content, worker commands, exit codes and concise failure excerpts. Integrate accepted work before dependent dispatches. Preserve uncommitted files and unretained worktrees. `accept` requires every actual changed path. Before acceptance a retry uses the same task ID and a new reservation. After acceptance, dispatch and accept corrections with a fresh ID such as `T1-fix1`, linked to T1 in its report. Keep the original planned task count. Never accept unexplained drift.
+Inspect actual hunks against the dispatch base including staged changes, all new content, worker commands, exit codes and concise failure excerpts. Integrate accepted work before dependent dispatches. Preserve uncommitted files and unretained worktrees. `accept` requires every actual changed path. Before acceptance preserve any partial output in isolation and restore the verified baseline only with authorization. A retry uses the same task ID and a new reservation. After acceptance, dispatch and accept corrections with a fresh ID such as `T1-fix1`, linked to T1 in its report. Keep the original planned task count. Never accept unexplained drift.
 
 ## Reviews and mixed work
 
@@ -64,7 +64,15 @@ pro_run dispatch --review C1 --final-review
 pro_run review --review C1 --kind artifact --report "$RUN/critique.md"
 ```
 
-Low risk uses worker verification and final assessment. Medium and high require scoped independent task checks and integrated review. High adds a separate independent security reviewer. Use fresh reviewers distinct from authors. Each review source at the run root begins `status: pass`, `status: fail` or `status: unverified` and identifies the candidate, observations, findings and limits. A corrected report for the same duty may reuse its path. Archives retain all attempts. No self-certification. After three failed or unverified critiques across exports, stop incomplete. Respect earlier budget or repeated-failure stops.
+Low risk uses worker verification and final assessment. Medium and high require scoped independent task checks and integrated review. High adds a separate independent security reviewer. Use fresh reviewers distinct from authors. Pass the two fields returned by the review dispatch to that reviewer. Require these first three lines in every run-root review file, using the actual values and one status (`pass`, `fail`, `unverified`).
+
+```text
+status: pass
+candidate: <dispatch fingerprint>
+review: <dispatch review ID>
+```
+
+Follow with observations, evidence, findings and limits. Missing or mismatched evidence requires a new review reservation. A corrected report for the same duty may reuse its path. Archives retain all attempts. No self-certification. After three failed or unverified critiques across exports, stop incomplete. Respect earlier budget or repeated-failure stops.
 
 ## Final candidate
 

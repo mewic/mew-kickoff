@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import uuid
@@ -116,17 +117,22 @@ def artifacts(contract, run_rel):
             for name in contract['artifacts']]
 
 
-def outside_scope(project, paths):
+def git_state(project, paths):
     """Detect ordinary undeclared edits without storing unrelated names or reading file bodies."""
     if not paths:
-        return None  # Export-only runs never enumerate the project.
+        return None, {}  # Export-only runs never enumerate the project.
     staged = os.fsdecode(git(project, 'ls-files', '--stage', '-z')).split('\0')
     new = os.fsdecode(git(project, 'ls-files', '--others', '--exclude-standard', '-z')).split('\0')
     entries = [row.split('\t', 1) for row in staged if row]
     entries.extend((None, name) for name in new if name)
-    other = []
+    other, approved = [], {}
     for index, name in entries:
-        if name in paths or name.startswith('docs/plans/mew-kickoff-pro/'):
+        if name in paths:
+            if index:
+                require(index.endswith(' 0'), 'resolve index conflicts before execution')
+                approved[name] = index
+            continue
+        if name.startswith('docs/plans/mew-kickoff-pro/'):
             continue
         try:
             info = (project / name).lstat()
@@ -134,17 +140,23 @@ def outside_scope(project, paths):
         except FileNotFoundError:
             metadata = None
         other.append((index, name, metadata))
-    return fingerprint(other)
+    return fingerprint(other), approved
 
 
-def tree(project, ledger):
-    require(outside_scope(project, ledger['paths']) == ledger['outside'],
+def tree(project, ledger, accepting=False):
+    outside, index = git_state(project, ledger['paths'])
+    require(outside == ledger.setdefault('outside', outside),
             'undeclared project change; preserve work and inspect')
+    if accepting:
+        ledger['index'] = index
+    require(index == ledger.setdefault('index', index), 'approved file staging changed')
     files = {}
     for name in set(ledger['paths'] + ledger['artifacts']):
         path = safe_path(project, name, must_exist=False)
         if path.exists():
             files[name] = file_state(path)
+            if name in index:
+                files[name]['index'] = index[name]
     return files
 
 
@@ -199,7 +211,7 @@ def load(project, plan_id, run_id):
     path = run / 'ledger.json'
     require(path.is_file() and not path.is_symlink(), 'missing execution ledger')
     ledger = json.loads(path.read_text())
-    require(ledger['schema'] == 4 and ledger['plan_id'] == plan_id and ledger['run_id'] == run_id
+    require(ledger['schema'] == 5 and ledger['plan_id'] == plan_id and ledger['run_id'] == run_id
             and ledger['run_rel'] == run_rel, 'ledger identity mismatch')
     return run, ledger
 
@@ -223,9 +235,10 @@ def verify(project, plan, plan_id, run_id, session, ledger, allow_changes=False,
     require(ledger['revision'] == contract['revision'] and ledger['decision_digest'] == contract['ready_digest']
             and ledger['session'] == session and ledger['paths'] == contract['paths']
             and ledger['artifacts'] == artifacts(contract, ledger['run_rel'])
+            and ledger['required_tasks'] == contract['tasks']
             and ledger['criteria'] == approval.criteria(body)
             and (ledger['base_head'] or not ledger['paths']), 'ledger differs from approved run')
-    current = tree(project, ledger)
+    current = tree(project, ledger, accepting=allow_changes)
     if not allow_changes:
         require(current == ledger['candidate'], 'stale ledger: current files differ; preserve dirty work and inspect')
     for item in ledger['tasks']:
@@ -241,12 +254,21 @@ def verify(project, plan, plan_id, run_id, session, ledger, allow_changes=False,
 def validate_gate(project, plan, plan_id, run_id, session):
     run, ledger = load(project, plan_id, run_id)
     verify(project, plan, plan_id, run_id, session, ledger, allow_verified=True)
-    require(ledger['tasks'], 'no accepted tasks')
+    accepted = {t['task'] for t in ledger['tasks']}
+    require(set(ledger['required_tasks']) <= accepted and
+            all(not d['task'] or d['task'] in accepted for d in ledger['dispatches']),
+            'unfinished required task or correction')
+    if ledger['paths']:
+        staged = set(os.fsdecode(git(project, 'diff', '--cached', '--name-only', '--no-renames', '-z')).split('\0'))
+        for name in staged.intersection(ledger['paths']):
+            require((name in ledger['index']) == (name in ledger['candidate']) and
+                    not git(project, '--literal-pathspecs', 'diff', '--name-only', '--', name),
+                    'staged and working versions differ: ' + name)
     known = {ledger['run_rel'] + '/ledger.json'}
     known.update(item['report'] for item in ledger['tasks'])
     known.update(item['report'] for item in ledger['checks'] if item['report'])
-    known.update(item['report'] for item in ledger['reviews'])
-    known.update(item['archive'] for item in ledger['reviews'])
+    known.update(item['report'] for item in ledger['reviews'] if item['report'])
+    known.update(item['archive'] for item in ledger['reviews'] if item['archive'])
     require(set(ledger['artifacts']) <= ledger['candidate'].keys(), 'missing required artifact')
     known.update(name for name in ledger['artifacts'] if name.startswith(ledger['run_rel'] + '/'))
     known.update(ledger['run_rel'] + '/snapshots/base/' + name for name in ledger['baseline'])
@@ -266,9 +288,11 @@ def validate_gate(project, plan, plan_id, run_id, session):
         require(report_hash(project, ledger['run_rel'], item['report']) == item['report_hash'],
                 'check evidence changed: ' + item['criterion'])
     for item in ledger['reviews']:
+        if not item['archive']:
+            continue
         require(report_hash(project, ledger['run_rel'], item['archive']) == item['report_hash'],
                 'review evidence changed: ' + item['kind'])
-    latest_sources = {item['report']: item['report_hash'] for item in ledger['reviews']}
+    latest_sources = {item['report']: item['report_hash'] for item in ledger['reviews'] if item['report']}
     for name, digest in latest_sources.items():
         require(report_hash(project, ledger['run_rel'], name) == digest,
                 'latest review report changed without a recorded rerun: ' + name)
@@ -280,7 +304,8 @@ def validate_gate(project, plan, plan_id, run_id, session):
         required.append(('integrated', None))
     if 'high' in risks:
         required.append(('security', None))
-    for kind, task in required:
+    attempted = {(r['kind'], r['task']) for r in ledger['reviews'] if r['candidate'] == candidate}
+    for kind, task in set(required) | attempted:
         matching = [r for r in ledger['reviews'] if r['kind'] == kind and r['task'] == task
                     and r['candidate'] == candidate]
         require(matching and matching[-1]['passed'],
@@ -305,10 +330,10 @@ def initialize(project, plan, run_rel, args):
     require(args.budget is not None and args.reserve is not None and args.budget > args.reserve >= 0,
             'invalid bounded dispatch budget')
     paths = contract['paths']
-    ledger = dict(schema=4, plan_id=args.plan_id, run_id=args.run_id, run_rel=run_rel,
+    ledger = dict(schema=5, plan_id=args.plan_id, run_id=args.run_id, run_rel=run_rel,
                   revision=contract['revision'], decision_digest=current, session=args.session,
                   base_head=head(project, paths), paths=paths, artifacts=artifacts(contract, run_rel),
-                  outside=outside_scope(project, paths), criteria=criteria,
+                  required_tasks=contract['tasks'], criteria=criteria,
                   budget=args.budget, reserve=args.reserve, dispatches=[], tasks=[], checks=[], reviews=[])
     run = project / run_rel
     new_directory(project, run)
@@ -321,10 +346,19 @@ def initialize(project, plan, run_rel, args):
     approval.save(plan, original, contract, body)
 
 
+def minimum_risk(ledger, task):
+    original = re.sub(r'-fix[0-9]+$', '', task)
+    require(original in ledger['required_tasks'], 'unknown task ID')
+    if original != task:
+        require(any(item['task'] == original for item in ledger['tasks']), 'fix needs accepted original')
+    return ledger['required_tasks'][original]
+
+
 def dispatch(project, ledger, args, candidate):
     require((args.task is None) != (args.review is None) and approval.identifier(args.task or args.review),
             'dispatch requires one task or review ID')
     if args.task:
+        minimum_risk(ledger, args.task)
         require(not args.final_review and args.task != 'base' and
                 not any(t['task'] == args.task for t in ledger['tasks']), 'invalid or accepted task')
     else:
@@ -341,6 +375,10 @@ def accept(project, run, ledger, args, candidate, current):
     require(not any(t['task'] == args.task for t in ledger['tasks']), 'task already accepted')
     dispatched = [d for d in ledger['dispatches'] if d['task'] == args.task]
     require(dispatched, 'accept requires prior task dispatch')
+    require(approval.RISKS.index(args.risk) >= approval.RISKS.index(minimum_risk(ledger, args.task)),
+            'task risk below approved minimum')
+    worker = report_path(project, ledger['run_rel'], args.report)
+    require(worker.read_bytes().splitlines()[:1] == [b'status: pass'], 'worker did not report success')
     changed = {name: current.get(name) for name in set(ledger['candidate']) | set(current)
                if ledger['candidate'].get(name) != current.get(name)}
     require(changed and sorted(args.paths) == sorted(changed),
@@ -406,19 +444,25 @@ def review(project, ledger, args, candidate):
         if other['report'] == args.report:
             require(same_duty, 'different review duties require distinct reports')
     run_rel = ledger['run_rel']
+    require(args.report.startswith(run_rel + '/'), 'review source must be in this run')
+    attempt = dict(review=args.review, kind=args.kind, task=args.task, candidate=candidate,
+                   report=None, archive=None, report_hash=None, passed=False)
+    ledger['reviews'].append(attempt)
+    atomic_json(project, project / run_rel / 'ledger.json', ledger)
     path = report_path(project, run_rel, args.report)
     require(path.parent == project / run_rel and not path.name.startswith('check-')
             and not any(t['report'] == args.report for t in ledger['tasks']),
             'use a distinct review source at the run root')
     data = path.read_bytes()
-    status = data.decode('utf-8').strip().split('\n', 1)[0]
+    lines = data.decode('utf-8').splitlines()
+    require(lines[1:3] == ['candidate: ' + candidate, 'review: ' + args.review],
+            'review must identify the dispatched candidate and review ID')
+    status = lines[0]
     require(status in ('status: pass', 'status: fail', 'status: unverified'),
             'review report must state status: pass, fail or unverified')
     archive = run_rel + '/review-evidence/' + uuid.uuid4().hex + '.md'
     new_file(project, project / archive, data, path.stat().st_mode)
-    ledger['reviews'].append(dict(review=args.review, kind=args.kind, task=args.task, candidate=candidate,
-                                  report=args.report, archive=archive, report_hash=sha(data),
-                                  passed=status == 'status: pass'))
+    attempt.update(report=args.report, archive=archive, report_hash=sha(data), passed=status == 'status: pass')
 
 
 def main():
@@ -454,10 +498,13 @@ def main():
             run, ledger = load(project, args.plan_id, args.run_id)
             session = args.previous_session if args.command == 'rebind' else args.session
             current = verify(project, plan, args.plan_id, args.run_id, session, ledger,
-                             allow_changes=args.command == 'accept')
+                             allow_changes=args.command == 'accept',
+                             allow_verified=args.command in ('verify', 'rebind'))
             candidate = fingerprint(ledger['candidate'])
             if args.command == 'rebind':
                 original, contract, body, _ = approval.read_plan(plan, project, args.plan_id)
+                if contract['state'] == 'verified':
+                    validate_gate(project, plan, args.plan_id, args.run_id, session)
                 require(args.session not in (session, contract['planning_session']),
                         'rebind requires a fresh execution session')
                 contract['execution']['session'] = args.session
@@ -475,7 +522,10 @@ def main():
                 atomic_json(project, run / 'ledger.json', ledger)
             if args.command == 'review':
                 require(ledger['reviews'][-1]['passed'], 'review failed; see ' + args.report)
-        print(json.dumps(dict(status='ok', command=args.command, run=run_rel)))
+        result = dict(status='ok', command=args.command, run=run_rel)
+        if args.command == 'dispatch' and args.review:
+            result.update(candidate=candidate, review=args.review)
+        print(json.dumps(result))
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, 'BLOCKED: ' + str(error) + '\n')
 

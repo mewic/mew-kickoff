@@ -4,6 +4,7 @@ Copy only the template below into the unused reserved plan path. Replace PLAN_ID
 
 - List exact mutable files and any project files needed for candidate checks under `paths` at a Git worktree root. Include future additions. Only authorized files may be snapshotted. Keep Pro control storage out of this list.
 - List every final deliverable requiring critique in `artifacts`. Use a path also in `paths`, or the literal `"$RUN/exports/offer.txt"` for a run export. For export-only work including non-Git projects use `"paths": []` with those exports. A Quick label edit can use `"paths": ["label.txt"], "artifacts": []`.
+- Bind every task ID and minimum risk in `tasks` (low, medium, high). Include all required work. Keep the table consistent. Reserve `-fixN` for corrections. High Assurance requires a high-risk task.
 - Give each mandatory outcome exactly one row beginning `| AC1 |`, `| AC2 |` and so on, even in Quick. Include all worker starts, retries and independent reviews in the budget, with a final review reserve. A single low-risk edit without artifact critique can use budget 1 and reserve 0.
 
 ```markdown
@@ -15,6 +16,7 @@ Copy only the template below into the unused reserved plan path. Replace PLAN_ID
   "state": "draft",
   "planning_session": "PLANNING_SESSION",
   "references": [],
+  "tasks": {"T1": "low"},
   "paths": ["label.txt"],
   "artifacts": [],
   "open_decisions": [],

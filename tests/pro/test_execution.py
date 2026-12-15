@@ -71,6 +71,11 @@ class ExecutionTests(unittest.TestCase):
 
     def report(self, name, contents='status: pass\nReviewed file content and checks.\n'):
         path = self.run / name
+        saved = json.loads((self.run / 'ledger.json').read_text())
+        start = saved['dispatches'][-1] if saved['dispatches'] else {}
+        if start.get('review'):
+            status, _, body = contents.partition('\n')
+            contents = f"{status}\ncandidate: {start['base']}\nreview: {start['review']}\n{body}"
         path.write_text(contents)
         return str(path.relative_to(self.project))
 
@@ -82,11 +87,13 @@ class ExecutionTests(unittest.TestCase):
     def check(self, criterion, script='print("ok")'):
         self.ledger('check', '--criterion', criterion, '--', sys.executable, '-c', script)
 
-    def contract(self, paths=(), artifacts=(), criteria=('AC1',)):
+    def contract(self, paths=(), artifacts=(), criteria=('AC1',), tasks=None):
         self.approval('revise', 'planning-1')
         text = self.plan.read_text()
         header, body = text.split('\n-->\n', 1)
         fields = json.loads(header.split('\n', 1)[1])
+        if tasks:
+            fields['tasks'] = tasks
         fields.update(paths=list(paths), artifacts=list(artifacts))
         body = body.split('<!-- mew-pro-records -->')[0].split('| AC1 |')[0]
         rows = ''.join('| ' + name + ' | Check the authorized outputs |\n' for name in criteria)
@@ -100,6 +107,71 @@ class ExecutionTests(unittest.TestCase):
                     *(['--task', task] if task else []), '--report',
                     report or self.report(reservation + '-' + kind + '.md', 'status: ' + status + '\n'),
                     ok=status == 'pass')
+
+    def test_stale_and_missing_review_cannot_reuse_an_old_pass(self):
+        self.contract(paths=['a.txt'], artifacts=['a.txt'])
+        self.init(budget=9, reserve=0)
+        for i in (1, 2):
+            task = 'T1' if i == 1 else 'T1-fix1'
+            self.ledger('dispatch', '--task', task)
+            (self.project / 'a.txt').write_text(str(i))
+            self.accept(task, ['a.txt'])
+            self.check('AC1')
+            rid = 'C' + str(i)
+            self.ledger('dispatch', '--review', rid)
+            if i == 1:
+                self.review(rid, 'artifact')
+                self.ledger('gate')
+            else:
+                self.ledger('review', '--review', rid, '--kind', 'artifact', '--report',
+                            str((self.run / 'C1-artifact.md').relative_to(self.project)), ok=False)
+                self.ledger('gate', ok=False)
+        self.ledger('dispatch', '--review', 'C3')
+        self.review('C3', 'artifact')
+        self.ledger('gate')
+        self.ledger('dispatch', '--review', 'C4')
+        self.ledger('review', '--review', 'C4', '--kind', 'artifact', '--report',
+                    str((self.run / 'missing.md').relative_to(self.project)), ok=False)
+        self.ledger('gate', ok=False)
+
+    def test_authorized_file_staged_drift_blocks_delivery(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        path = self.project / 'a.txt'
+        path.write_text('approved')
+        self.accept('T1', ['a.txt'])
+        self.check('AC1')
+        self.ledger('gate')
+        path.write_text('different')
+        subprocess.run(['git', 'add', 'a.txt'], cwd=self.project, check=True)
+        path.write_text('approved')
+        self.ledger('verify', ok=False)
+        self.ledger('gate', ok=False)
+        self.assertEqual(subprocess.check_output(['git', 'show', ':a.txt'], cwd=self.project), b'different')
+
+    def test_approved_minimum_risk_and_required_tasks(self):
+        self.contract(paths=['a.txt', 'b.txt'], tasks={'T1': 'high', 'T2': 'low'})
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('changed')
+        self.ledger('accept', '--task', 'T1', '--risk', 'low', '--report',
+                    self.report('T1.md'), '--paths', 'a.txt', ok=False)
+        self.accept('T1', ['a.txt'], risk='high')
+        self.ledger('dispatch', '--task', 'T1-fix1')
+        (self.project / 'a.txt').write_text('fixed')
+        self.ledger('accept', '--task', 'T1-fix1', '--risk', 'low', '--report',
+                    self.report('T1-fix1.md'), '--paths', 'a.txt', ok=False)
+
+    def test_unfinished_task_or_failed_worker_prevents_delivery(self):
+        self.contract(paths=['a.txt', 'b.txt'], tasks={'T1': 'low', 'T2': 'low'})
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('changed')
+        self.ledger('accept', '--task', 'T1', '--risk', 'low', '--report',
+                    self.report('T1.md', 'status: fail\n'), '--paths', 'a.txt', ok=False)
+        self.accept('T1', ['a.txt'])
+        self.check('AC1')
+        self.ledger('gate', ok=False)
 
     def test_old_standalone_start_cannot_strand_approved_revision(self):
         before = self.plan.read_bytes()
@@ -152,7 +224,7 @@ class ExecutionTests(unittest.TestCase):
         self.contract(paths=['a.txt'], artifacts=['a.txt'])
         self.init(budget=8, reserve=1)
         for index, status in enumerate(('fail', 'unverified', 'fail')):
-            tid, rid = 'T' + str(index), 'C' + str(index)
+            tid, rid = ('T1-fix' + str(index) if index else 'T1'), 'C' + str(index)
             self.ledger('dispatch', '--task', tid)
             (self.project / 'a.txt').write_text('revision ' + str(index))
             self.accept(tid, ['a.txt'])
@@ -184,6 +256,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual((self.run / 'snapshots/T1' / name).read_text(), '990')
 
     def test_review_reservation_required_before_archiving_and_bound_to_candidate(self):
+        self.contract(paths=['a.txt', 'b.txt', 'new.txt'], tasks={'T1': 'low', 'T2': 'low'})
         self.init()
         self.ledger('dispatch', '--task', 'T1')
         (self.project / 'a.txt').write_text('done\n')
@@ -273,7 +346,7 @@ class ExecutionTests(unittest.TestCase):
         blocks = [part.split('```', 1)[0] for part in example.split('```sh\n')[1:]]
         self.assertEqual(len(blocks), 2)
         worker = """printf 'Welcome\\n' > a.txt
-printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
+printf 'status: pass\\nConfirmed exact label.\\n' > "$RUN/T1.md"
 """
         result = subprocess.run(['sh', '-eu'], cwd=self.project, text=True,
                                 input=blocks[0] + worker + blocks[1], capture_output=True,
@@ -283,7 +356,7 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         self.assertIn('"state": "delivered"', self.plan.read_text())
 
     def test_mixed_handoff_through_delivery_keeps_critique_separate(self):
-        self.contract(paths=['a.txt'], artifacts=['$RUN/exports/offer.txt'], criteria=['AC1','AC2'])
+        self.contract(paths=['a.txt'], artifacts=['$RUN/exports/offer.txt'], criteria=['AC1','AC2'], tasks={'T1':'high'})
         self.approval('check', 'execute-1')
         self.ledger('init', '--budget', '5', '--reserve', '3')
         self.ledger('dispatch', '--task', 'T1')
@@ -300,7 +373,7 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         security = self.report('S1-security.md', 'status: pass\n')
         self.ledger('review', '--review', 'R1', '--kind', 'security', '--report', security, ok=False)
         self.ledger('dispatch', '--review', 'S1', '--final-review')
-        self.review('S1', 'security', report=security)
+        self.review('S1', 'security')
         self.check('AC1', 'from pathlib import Path; assert Path("a.txt").read_text().strip() == "offer"')
         self.check('AC2', 'from pathlib import Path; assert Path(' + repr(name) +
                    ').read_text().strip() == "490 THB"')
@@ -339,6 +412,7 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         self.assertFalse(self.run.exists())
 
     def test_dependent_sees_two_accepted_files_and_dirty_new_recover(self):
+        self.contract(paths=['a.txt', 'b.txt', 'new.txt'], tasks={'T1': 'low', 'T2': 'low', 'T3': 'low'})
         self.init()
         self.ledger('dispatch', '--task', 'T1')
         (self.project / 'a.txt').write_text('a1\n')
@@ -370,7 +444,7 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         self.ledger('gate', ok=False)
 
     def test_late_fix_invalidates_prior_check_and_unverified_criterion_blocks(self):
-        self.contract(paths=['a.txt', 'b.txt'], criteria=['AC1', 'AC2'])
+        self.contract(paths=['a.txt', 'b.txt'], criteria=['AC1', 'AC2'], tasks={'T1':'low','T2':'low'})
         self.init(criteria='AC1,AC2')
         self.ledger('dispatch', '--task', 'T1')
         (self.project / 'a.txt').write_text('fixed\n')
@@ -415,7 +489,7 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         security = self.report('S1-security.md', 'status: pass\n')
         self.ledger('review', '--review', 'R1', '--kind', 'security', '--report', security, ok=False)
         self.ledger('dispatch', '--review', 'S1', '--final-review')
-        self.review('S1', 'security', report=security)
+        self.review('S1', 'security')
         self.ledger('gate')
         self.ledger('dispatch', '--review', 'extra', '--final-review', ok=False)
         self.ledger('review', '--review', 'S1', '--kind', 'security', '--report', security, ok=False)
@@ -436,6 +510,28 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         self.ledger('gate')
         self.approval('verified', 'execute-1', '--run-id', self.run_id)
         self.approval('delivered', 'execute-1', '--run-id', self.run_id)
+
+    def test_verified_recovery_permits_only_delivery(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('done')
+        self.accept('T1', ['a.txt'])
+        self.check('AC1')
+        self.approval('verified', 'execute-1', '--run-id', self.run_id)
+        self.ledger('verify')
+        self.ledger('rebind', '--previous-session', 'execute-1', session='execute-2')
+        self.ledger('dispatch', '--task', 'T1-fix1', session='execute-2', ok=False)
+        self.approval('delivered', 'execute-2', '--run-id', self.run_id)
+
+    def test_additional_review_failure_blocks_even_low_risk(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('done')
+        self.accept('T1', ['a.txt'])
+        self.check('AC1')
+        self.ledger('dispatch', '--review', 'R1')
+        self.review('R1', 'integrated', status='fail')
+        self.ledger('gate', ok=False)
 
     def test_failed_check_is_retained_and_cannot_pass_gate(self):
         self.init()
@@ -487,7 +583,7 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         self.ledger('gate', ok=False)
 
     def test_run_artifact_must_be_registered_and_bound(self):
-        self.contract(paths=['a.txt'], artifacts=['$RUN/exports/final.txt'])
+        self.contract(paths=['a.txt'], artifacts=['$RUN/exports/final.txt'], tasks={'T1':'low','T2':'low'})
         self.init()
         self.ledger('dispatch', '--task', 'T1')
         (self.project / 'a.txt').write_text('done\n')

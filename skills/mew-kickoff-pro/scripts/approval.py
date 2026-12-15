@@ -10,7 +10,7 @@ import tempfile
 START = '<!-- mew-pro-contract\n'
 END = '\n-->\n'
 RECORDS = '<!-- mew-pro-records -->'
-FIELDS = {'skill', 'plan_id', 'revision', 'state', 'planning_session', 'references', 'paths', 'artifacts',
+FIELDS = {'skill', 'plan_id', 'revision', 'state', 'planning_session', 'references', 'paths', 'artifacts', 'tasks',
           'open_decisions', 'pending_research', 'ready_digest', 'approval', 'execution'}
 STATES = {'draft', 'ready', 'deferred', 'approved', 'executing', 'verified', 'delivered'}
 BOUND = {'approved', 'executing', 'verified', 'delivered'}
@@ -43,7 +43,14 @@ def criteria(body):
     return rows
 
 
+RISKS = ('low', 'medium', 'high')
+
+
 def validate_scope(contract):
+    tasks = contract['tasks']
+    require(isinstance(tasks, dict) and tasks and all(
+        identifier(key) and key != 'base' and not re.search(r'-fix[0-9]+$', key) and risk in RISKS
+        for key, risk in tasks.items()), 'declare each task ID and minimum risk')
     paths, artifacts = contract['paths'], contract['artifacts']
     require(paths or artifacts, 'declare authorized project files or required exports')
     for name in paths + artifacts:
@@ -97,7 +104,7 @@ def read_plan(path, project, selected_id):
                 'reference escapes project or refers to its own plan')
         refs[name] = digest(target.read_bytes())
     binding = {key: contract[key] for key in ('skill', 'plan_id', 'revision', 'planning_session',
-                                            'references', 'paths', 'artifacts', 'open_decisions', 'pending_research')}
+                                            'references', 'paths', 'artifacts', 'tasks', 'open_decisions', 'pending_research')}
     binding.update(decisions=decision_text, reference_hashes=refs)
     current = digest(json.dumps(binding, sort_keys=True, ensure_ascii=False).encode('utf-8'))
     state = contract['state']
