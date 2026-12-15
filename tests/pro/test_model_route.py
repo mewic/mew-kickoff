@@ -42,6 +42,19 @@ class ModelRouteTests(unittest.TestCase):
                               "mew-pro-reviewer-heavy", ("low", "medium", "high"))
         self.assertEqual((result["model"], result["effort"]), ("future-neon", "high"))
 
+    def test_extra_levels_do_not_break_supported_selection(self):
+        route = load_route()
+        levels = ('low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent')
+        for role, expected in [('explorer', 'low'), ('mew-pro-worker', 'medium'),
+                               ('mew-pro-reviewer', 'high'), ('mew-pro-reviewer-heavy', 'xhigh')]:
+            result = route.choose('codex', 'openai', 'current', role, levels, session_effort='max')
+            self.assertEqual(result['child_effort'], expected)
+            self.assertEqual(result['model'], 'current')
+
+    def test_no_effort_below_ceiling_is_explicitly_unsupported(self):
+        with self.assertRaisesRegex(ValueError, 'no supported effort'):
+            load_route().choose('codex', 'openai', 'current', 'explorer', ('high',))
+
     def test_session_only_effort_is_recorded_not_invented(self):
         route = load_route()
         result = route.choose("grok", "xai", "future-grok", "mew-pro-worker-mech",
@@ -97,7 +110,7 @@ class ModelRouteTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             home = pathlib.Path(temporary)
             (home / "agents").mkdir()
-            (home / "config.toml").write_text('model = "gpt-6-astra"\n')
+            (home / "config.toml").write_text('model = "gpt-6.3-astra"\n')
             for role in ROLES:
                 shutil.copy2(ROOT / "agents/pro/codex" / f"{role}.toml", home / "agents")
             result = subprocess.run(

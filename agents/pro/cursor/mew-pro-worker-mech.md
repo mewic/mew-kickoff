@@ -1,6 +1,6 @@
 ---
 name: mew-pro-worker-mech
-description: Mew Kickoff Pro mew-pro-worker-mech; use only for an approved Pro dispatch.
+description: Pro only. Mechanical edits.
 ---
 
 # mew-pro-worker-mech

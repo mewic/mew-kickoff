@@ -1,6 +1,6 @@
 ---
 name: mew-pro-reviewer
-description: Mew Kickoff Pro mew-pro-reviewer; use only for an approved Pro dispatch.
+description: Pro only. Independent task review.
 ---
 
 # mew-pro-reviewer

@@ -1,6 +1,6 @@
 ---
 name: mew-pro-worker-heavy
-description: Mew Kickoff Pro mew-pro-worker-heavy; use only for an approved Pro dispatch.
+description: Pro only. Complex implementation.
 mainAgent: false
 subagent: true
 model: inherit

@@ -39,6 +39,11 @@ def require_plain_directory(path):
         raise ValueError(f'foreign or unsafe directory: {path}')
 
 
+def client_directories(home, clients):
+    return {str(parent) for client in clients for dest in entries(home, client, home)
+            for parent in ancestors(home, dest.parent)}
+
+
 def read_manifest(marker, home):
     if marker.is_symlink() or (marker.exists() and not marker.is_file()):
         raise ValueError(f'foreign install record: {marker}')
@@ -53,8 +58,7 @@ def read_manifest(marker, home):
         if any(client not in CLIENTS or not isinstance(root, str) or
                not Path(root).is_absolute() for client, root in data['clients'].items()):
             raise ValueError('invalid recorded client or root')
-        allowed_dirs = {str(parent) for client in CLIENTS for dest in entries(home, client, home).keys()
-                        for parent in ancestors(home, dest.parent)}
+        allowed_dirs = client_directories(home, CLIENTS)
         if any(not isinstance(path, str) or path not in allowed_dirs
                for path in data['created_dirs']):
             raise ValueError('invalid recorded directory')
@@ -119,7 +123,11 @@ def transact(home, repo, selected, remove):
             if (dest in old and target == old[dest]) or (remove and dest not in old):
                 continue
             changes[dest] = target
-    created_dirs = list(data['created_dirs'])
+    # A later, unrelated uninstall must never reclaim a retired path.
+    active = client_directories(home, new_clients)
+    owned = set(data['created_dirs']) & client_directories(home, data['clients'])
+    retired = owned - active
+    created_dirs = sorted(owned & active)
     newly_created = []
     completed = []
     marker = home / MARKER
@@ -131,6 +139,7 @@ def transact(home, repo, selected, remove):
     for staged in staged_links.values():
         if staged.is_symlink() or staged.exists():
             raise ValueError(f'foreign temporary Pro entry: {staged}')
+    marker_staged = False
     try:
         for dest, target in changes.items():
             if target is not None:
@@ -155,19 +164,23 @@ def transact(home, repo, selected, remove):
                 raise RuntimeError('injected installer failure')
         if new_clients:
             next_data = {'version': 1, 'clients': new_clients,
-                         'created_dirs': list(dict.fromkeys(created_dirs))}
-            temp_marker.write_text(json.dumps(next_data, indent=2, sort_keys=True) + '\n')
+                         'created_dirs': sorted(set(created_dirs))}
+            with temp_marker.open('x') as stream:
+                marker_staged = True
+                os.fchmod(stream.fileno(), 0o600)
+                json.dump(next_data, stream, indent=2, sort_keys=True)
+                stream.write('\n')
             os.replace(temp_marker, marker)
         elif marker.exists():
             marker.unlink()
         if remove:
-            for dirname in sorted((Path(d) for d in created_dirs), key=lambda p: len(p.parts), reverse=True):
+            for dirname in sorted((Path(d) for d in retired), key=lambda p: len(p.parts), reverse=True):
                 try:
                     dirname.rmdir()
                 except OSError:
                     pass  # Another client or a user now uses this directory.
     except Exception:
-        if temp_marker.exists():
+        if marker_staged and temp_marker.exists():
             temp_marker.unlink()
         for dest in reversed(completed):
             if dest.is_symlink():

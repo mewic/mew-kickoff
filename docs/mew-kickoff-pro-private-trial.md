@@ -2,6 +2,19 @@
 
 This is a local, Mew-only trial. The permanent explicit command is `$mew-kickoff-pro` in Codex; `$mew-kickoff` remains the original. Use the supported explicit skill invocation in other clients. A fresh session is needed after installation. The original installer and original skill are separate.
 
+## Side-by-side trial in Codex
+
+Open a new session in a scratch project, select the same model and effort for each comparison and start each command separately. Use the same input file for both runs. An example that tests clarification without authorizing changes is
+
+```text
+$mew-kickoff ร้านเปิด 10–18 น. โปรไฟล์เดิมชอบให้จองซ้อน แต่ยังไม่รู้ว่าปฏิทินล็อกคิวได้ไหม ขอเฉพาะคำถามรอบแรก ห้ามแก้ไฟล์
+$mew-kickoff-pro ร้านเปิด 10–18 น. โปรไฟล์เดิมชอบให้จองซ้อน แต่ยังไม่รู้ว่าปฏิทินล็อกคิวได้ไหม ขอเฉพาะคำถามรอบแรก ห้ามแก้ไฟล์
+```
+
+Check that the hours are retained, overlap is treated as a choice and calendar support remains unverified. For a full Pro run, allow a plan, approve its exact revision, then paste the supplied `$mew-kickoff-pro execute …` command into a fresh session. Do not feed Pro a legacy plan. The original command keeps its own behavior and model defaults.
+
+The installer links this checkout, so keep it in place during the trial. Use `bash install-pro.sh --home "$HOME" --clients codex --remove` here to reverse only the Codex Pro installation. Start a fresh client after removal. Upgrading the original is a separate decision.
+
 ## Installation in an authorized home
 
 `install-pro.sh` requires Python 3 and an explicit home and client list. It installs no dependencies and does not invoke `install.sh`. First run it against a disposable home and inspect the selected destinations. A live account install requires Mew's explicit authorization for the destinations outside this worktree.

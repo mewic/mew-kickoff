@@ -401,7 +401,8 @@ def review(project, ledger, args, candidate):
         same_duty = (other['kind'], other['task']) == (args.kind, args.task)
         if other['review'] == args.review:
             require(not same_duty, 'review retry needs a fresh reservation')
-            require('artifact' not in (other['kind'], args.kind), 'artifact critic needs a separate start')
+            require(not {'artifact', 'security'}.intersection((other['kind'], args.kind)),
+                    'artifact and security reviews need separate starts')
         if other['report'] == args.report:
             require(same_duty, 'different review duties require distinct reports')
     run_rel = ledger['run_rel']

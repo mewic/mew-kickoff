@@ -58,12 +58,13 @@ pro_run accept --task T1 --risk high --report "$RUN/T1.md" --paths a.txt "$RUN/e
 pro_run dispatch --review R1 --final-review
 pro_run review --review R1 --kind task --task T1 --report "$RUN/task.md"
 pro_run review --review R1 --kind integrated --report "$RUN/integrated.md"
-pro_run review --review R1 --kind security --report "$RUN/security.md"
+pro_run dispatch --review S1 --final-review
+pro_run review --review S1 --kind security --report "$RUN/security.md"
 pro_run dispatch --review C1 --final-review
 pro_run review --review C1 --kind artifact --report "$RUN/critique.md"
 ```
 
-Low risk uses worker verification and final assessment. Medium and high require scoped independent task checks and integrated review. High adds independent security review. Use separate starts where required. Each review source at the run root begins `status: pass`, `status: fail` or `status: unverified` and identifies the candidate, observations, findings and limits. A corrected report for the same duty may reuse its path. Archives retain all attempts. No self-certification. After three failed or unverified critiques across exports, stop incomplete. Respect earlier budget or repeated-failure stops.
+Low risk uses worker verification and final assessment. Medium and high require scoped independent task checks and integrated review. High adds a separate independent security reviewer. Use fresh reviewers distinct from authors. Each review source at the run root begins `status: pass`, `status: fail` or `status: unverified` and identifies the candidate, observations, findings and limits. A corrected report for the same duty may reuse its path. Archives retain all attempts. No self-certification. After three failed or unverified critiques across exports, stop incomplete. Respect earlier budget or repeated-failure stops.
 
 ## Final candidate
 

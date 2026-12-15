@@ -297,7 +297,10 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         self.ledger('dispatch', '--review', 'R1', '--final-review')
         self.review('R1', 'task', 'T1')
         self.review('R1', 'integrated')
-        self.review('R1', 'security')
+        security = self.report('S1-security.md', 'status: pass\n')
+        self.ledger('review', '--review', 'R1', '--kind', 'security', '--report', security, ok=False)
+        self.ledger('dispatch', '--review', 'S1', '--final-review')
+        self.review('S1', 'security', report=security)
         self.check('AC1', 'from pathlib import Path; assert Path("a.txt").read_text().strip() == "offer"')
         self.check('AC2', 'from pathlib import Path; assert Path(' + repr(name) +
                    ').read_text().strip() == "490 THB"')
@@ -397,7 +400,7 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         self.ledger('verify', ok=False, session='execute-1')
 
     def test_budget_safe_stop_and_review_gates(self):
-        self.init(budget=2, reserve=1)
+        self.init(budget=3, reserve=2)
         self.ledger('dispatch', '--task', 'T1')
         self.ledger('dispatch', '--task', 'T2', ok=False)
         (self.project / 'a.txt').write_text('a1\n')
@@ -409,14 +412,16 @@ printf 'Confirmed exact label.\\n' > "$RUN/T1.md"
         self.review('R1', 'task', 'T1')
         self.review('R1', 'integrated')
         self.ledger('gate', ok=False)
-        self.review('R1', 'security')
+        security = self.report('S1-security.md', 'status: pass\n')
+        self.ledger('review', '--review', 'R1', '--kind', 'security', '--report', security, ok=False)
+        self.ledger('dispatch', '--review', 'S1', '--final-review')
+        self.review('S1', 'security', report=security)
         self.ledger('gate')
         self.ledger('dispatch', '--review', 'extra', '--final-review', ok=False)
-        self.ledger('review', '--review', 'R1', '--kind', 'security',
-                    '--report', str((self.run / 'R1-security.md').relative_to(self.project)), ok=False)
+        self.ledger('review', '--review', 'S1', '--kind', 'security', '--report', security, ok=False)
         saved = json.loads((self.run / 'ledger.json').read_text())
-        self.assertEqual(len(saved['dispatches']), 2)
-        self.assertEqual([r['review'] for r in saved['reviews']], ['R1'] * 3)
+        self.assertEqual(len(saved['dispatches']), 3)
+        self.assertEqual([r['review'] for r in saved['reviews']], ['R1', 'R1', 'S1'])
 
     def test_completion_uses_current_candidate_evidence(self):
         self.init()

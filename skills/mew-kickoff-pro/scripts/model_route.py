@@ -5,7 +5,7 @@ import argparse
 import json
 
 
-EFFORTS = ("none", "low", "medium", "high", "xhigh")
+EFFORTS = ("none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent")
 TARGET = {
     "mew-pro-worker": "medium", "researcher": "medium",
     "mew-pro-worker-heavy": "high", "mew-pro-worker-mech": "low",
@@ -30,7 +30,9 @@ def choose(host, provider, session_model, role, supported_efforts,
     target = TARGET[role]
     if supported_efforts:
         at_or_below = [x for x in supported_efforts if EFFORTS.index(x) <= EFFORTS.index(target)]
-        effort = max(at_or_below, key=EFFORTS.index) if at_or_below else None
+        if not at_or_below:
+            raise ValueError("no supported effort at or below " + target)
+        effort = max(at_or_below, key=EFFORTS.index)
     else:
         effort = session_effort
     return {
@@ -74,4 +76,7 @@ def main():
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except ValueError as error:
+        raise SystemExit("unsupported route: " + str(error))

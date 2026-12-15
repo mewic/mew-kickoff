@@ -1,6 +1,6 @@
 ---
 name: mew-pro-reviewer-heavy
-description: Mew Kickoff Pro mew-pro-reviewer-heavy; use only for an approved Pro dispatch.
+description: Pro only. Independent assurance review.
 ---
 
 # mew-pro-reviewer-heavy

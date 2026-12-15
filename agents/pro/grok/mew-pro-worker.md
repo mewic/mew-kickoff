@@ -1,6 +1,6 @@
 ---
 name: mew-pro-worker
-description: Mew Kickoff Pro mew-pro-worker; use only for an approved Pro dispatch.
+description: Pro only. Specified work or authorized research.
 prompt_mode: full
 permission_mode: default
 agents_md: true

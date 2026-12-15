@@ -1,6 +1,6 @@
 ---
 name: mew-pro-critic
-description: Mew Kickoff Pro mew-pro-critic; use only for an approved Pro dispatch.
+description: Pro only. Plan or artifact critique.
 ---
 
 # mew-pro-critic

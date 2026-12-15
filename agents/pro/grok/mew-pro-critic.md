@@ -1,6 +1,6 @@
 ---
 name: mew-pro-critic
-description: Mew Kickoff Pro mew-pro-critic; use only for an approved Pro dispatch.
+description: Pro only. Plan or artifact critique.
 prompt_mode: full
 permission_mode: default
 agents_md: true

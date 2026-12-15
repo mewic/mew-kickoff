@@ -1,6 +1,6 @@
 ---
 name: mew-pro-reviewer
-description: Mew Kickoff Pro mew-pro-reviewer; use only for an approved Pro dispatch.
+description: Pro only. Independent task review.
 prompt_mode: full
 permission_mode: default
 agents_md: true

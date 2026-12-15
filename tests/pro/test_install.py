@@ -86,6 +86,16 @@ class InstallTests(unittest.TestCase):
         self.run_installer('--clients', 'antigravity', '--remove')
         self.assertEqual(snapshot(self.home), self.baseline)
 
+    def test_removed_client_relinquishes_its_directories(self):
+        self.run_installer('--clients', 'codex,antigravity')
+        self.run_installer('--clients', 'antigravity', '--remove')
+        retired = self.home / '.gemini/config/skills'
+        self.assertFalse(retired.exists())
+        retired.mkdir(parents=True)
+        self.run_installer('--clients', 'codex', '--remove')
+        self.assertTrue(retired.is_dir(), 'a new directory belongs to the user')
+        self.assertFalse((self.home / '.mew-kickoff-pro-install.json').exists())
+
     def test_conflict_preflight_is_all_or_nothing(self):
         foreign = self.home / '.gemini/config/agents/mew-pro-worker.md'
         foreign.parent.mkdir(parents=True)
