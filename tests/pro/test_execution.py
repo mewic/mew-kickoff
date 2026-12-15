@@ -265,6 +265,31 @@ class ExecutionTests(unittest.TestCase):
         self.assertIn('status: fail', (self.project / attempts[0]['archive']).read_text())
         self.assertIn('status: pass', (self.project / attempts[1]['archive']).read_text())
 
+    def test_archive_symlink_rejection_writes_nothing_outside_project(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('done\n')
+        self.accept('T1', ['a.txt'], risk='medium')
+        self.check('AC1')
+        with tempfile.TemporaryDirectory() as outside:
+            target = Path(outside).resolve()
+            (self.run / 'review-evidence').symlink_to(target, target_is_directory=True)
+            self.ledger('review', '--kind', 'task', '--task', 'T1',
+                        '--report', self.report('review.md'), ok=False)
+            self.assertEqual(list(target.iterdir()), [])
+
+    def test_snapshot_parent_symlink_rejection_writes_nothing_outside_project(self):
+        self.init()
+        self.ledger('dispatch', '--task', 'T1')
+        (self.project / 'a.txt').write_text('done\n')
+        with tempfile.TemporaryDirectory() as outside:
+            target = Path(outside).resolve()
+            (self.run / 'snapshots').rename(self.run / 'old-snapshots')
+            (self.run / 'snapshots').symlink_to(target, target_is_directory=True)
+            self.ledger('accept', '--task', 'T1', '--risk', 'low',
+                        '--report', self.report('T1.md'), '--paths', 'a.txt', ok=False)
+            self.assertEqual(list(target.iterdir()), [])
+
 
 if __name__ == '__main__':
     unittest.main()

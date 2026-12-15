@@ -5,11 +5,9 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import uuid
 
 import approval
@@ -47,16 +45,72 @@ def safe_path(project, name, must_exist=True):
     return path
 
 
-def atomic_json(path, value):
-    data = json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + '\n'
-    fd, name = tempfile.mkstemp(prefix='.' + path.name, dir=path.parent)
+def parent_fd(project, path, create=False):
+    """Open a project-relative directory without following any directory symlink."""
+    parts = path.relative_to(project).parts
+    fd = os.open(project, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as output:
-            output.write(data)
-        os.replace(name, path)
+        for part in parts:
+            if create:
+                try:
+                    os.mkdir(part, dir_fd=fd)
+                except FileExistsError:
+                    pass
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def new_directory(project, path):
+    fd = parent_fd(project, path.parent, create=True)
+    try:
+        os.mkdir(path.name, dir_fd=fd)
     finally:
-        if os.path.exists(name):
-            os.unlink(name)
+        os.close(fd)
+
+
+def new_file(project, path, data, mode=0o644):
+    fd = parent_fd(project, path.parent, create=True)
+    try:
+        output = os.open(path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         mode, dir_fd=fd)
+        try:
+            with os.fdopen(output, 'wb', closefd=False) as stream:
+                stream.write(data)
+            os.fchmod(output, mode)
+        finally:
+            os.close(output)
+    finally:
+        os.close(fd)
+
+
+def atomic_json(project, path, value):
+    data = json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + '\n'
+    fd = parent_fd(project, path.parent)
+    name = '.' + path.name + '.' + uuid.uuid4().hex
+    try:
+        try:
+            existing = os.stat(path.name, dir_fd=fd, follow_symlinks=False)
+            require(stat.S_ISREG(existing.st_mode), 'ledger destination is not a regular file')
+        except FileNotFoundError:
+            pass
+        temp = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+        try:
+            with os.fdopen(temp, 'w', encoding='utf-8', closefd=False) as output:
+                output.write(data)
+            os.replace(name, path.name, src_dir_fd=fd, dst_dir_fd=fd)
+        finally:
+            os.close(temp)
+            try:
+                os.unlink(name, dir_fd=fd)
+            except FileNotFoundError:
+                pass
+    finally:
+        os.close(fd)
 
 
 def tree(project, plan_rel, run_rel):
@@ -85,13 +139,12 @@ def evidence_fingerprint(ledger):
 
 def copy_snapshot(project, run, label, paths):
     root = run / 'snapshots' / label
-    require(not root.exists(), 'snapshot already exists')
+    new_directory(project, root)
     for name in paths:
         path = safe_path(project, name, must_exist=False)
         if path.is_file():
             destination = root / name
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, destination)
+            new_file(project, destination, path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
 
 
 def report_hash(project, run_rel, name):
@@ -259,8 +312,7 @@ def main():
             require(args.budget is not None and args.reserve is not None and args.budget > args.reserve >= 0,
                     'invalid bounded dispatch budget')
             run = project / run_rel
-            safe_path(project, run_rel, must_exist=False)
-            run.mkdir(parents=True, exist_ok=False)
+            new_directory(project, run)
             baseline = tree(project, plan_rel, run_rel)
             dirty = set(git(project, 'diff', '--name-only', '-z', 'HEAD').decode().strip('\0').split('\0'))
             dirty.update(git(project, 'ls-files', '--others', '--exclude-standard', '-z').decode().strip('\0').split('\0'))
@@ -274,7 +326,7 @@ def main():
                           baseline=baseline, candidate=baseline, baseline_dirty=sorted(dirty),
                           criteria=criteria, budget=args.budget, reserve=args.reserve,
                           dispatches=[], tasks=[], artifacts=[], checks=[], reviews=[])
-            atomic_json(run / 'ledger.json', ledger)
+            atomic_json(project, run / 'ledger.json', ledger)
             original, contract, body, current = approval.read_plan(plan, project, args.plan_id)
             approval.apply('start', contract, current, args.session, args.run_id, None)
             approval.save(plan, original, contract, body)
@@ -289,7 +341,7 @@ def main():
                 contract['execution']['session'] = args.session
                 approval.save(plan, original, contract, body)
                 ledger['session'] = args.session
-                atomic_json(run / 'ledger.json', ledger)
+                atomic_json(project, run / 'ledger.json', ledger)
             elif args.command == 'verify':
                 verify(project, plan, args.plan_id, args.run_id, args.session, ledger)
             elif args.command == 'gate':
@@ -349,8 +401,9 @@ def main():
                     result = subprocess.run(command, cwd=project, capture_output=True, text=True)
                     unchanged = tree(project, plan_rel, run_rel) == current and artifacts_match(project, ledger)
                     name = run_rel + '/check-' + args.criterion + '-' + uuid.uuid4().hex + '.txt'
-                    (project / name).write_text('command: ' + json.dumps(command) + '\nexit: ' + str(result.returncode)
-                                                + '\nstdout:\n' + result.stdout + '\nstderr:\n' + result.stderr)
+                    output = ('command: ' + json.dumps(command) + '\nexit: ' + str(result.returncode)
+                              + '\nstdout:\n' + result.stdout + '\nstderr:\n' + result.stderr)
+                    new_file(project, project / name, output.encode())
                     ledger['checks'].append(dict(criterion=args.criterion,
                                                  candidate=evidence_fingerprint(ledger),
                                                  report=name, report_hash=report_hash(project, run_rel, name),
@@ -370,14 +423,13 @@ def main():
                             'review report must state status: pass, fail or unverified')
                     archive = run_rel + '/review-evidence/' + uuid.uuid4().hex + '.md'
                     archive_path = project / archive
-                    archive_path.parent.mkdir(parents=True, exist_ok=True)
-                    archive_path.write_bytes(path.read_bytes())
+                    new_file(project, archive_path, path.read_bytes())
                     ledger['reviews'].append(dict(kind=args.kind, task=args.task,
                                                   candidate=evidence_fingerprint(ledger),
                                                   report=args.report, archive=archive,
                                                   report_hash=report_hash(project, run_rel, archive),
                                                   passed=passed))
-                atomic_json(run / 'ledger.json', ledger)
+                atomic_json(project, run / 'ledger.json', ledger)
                 if args.command == 'check':
                     require(unchanged, 'check modified candidate; evidence invalid; see ' + name)
                     require(result.returncode == 0, 'check failed; see ' + name)
