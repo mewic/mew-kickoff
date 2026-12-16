@@ -1,6 +1,6 @@
 # Mew Kickoff Pro · private trial guide
 
-This is a local, Mew-only trial. The permanent explicit command is `$mew-kickoff-pro` in Codex; `$mew-kickoff` remains the original. Use the supported explicit skill invocation in other clients. A fresh session is needed after installation. The original installer and original skill are separate.
+This guide records the original local pilot. For the opt-in team package, use the [Team Beta guide](../TEAM-BETA.md). The permanent explicit command is `$mew-kickoff-pro` in Codex; `$mew-kickoff` remains the original. Use the supported explicit skill invocation in other clients. A fresh session is needed after installation. The original installer and original skill are separate.
 
 ## Side-by-side trial in Codex
 
@@ -17,7 +17,7 @@ The installer links this checkout, so keep it in place during the trial. Use `ba
 
 ## Installation in an authorized home
 
-`install-pro.sh` requires Python 3 and an explicit home and client list. It installs no dependencies and does not invoke `install.sh`. First run it against a disposable home and inspect the selected destinations. A live account install requires Mew's explicit authorization for the destinations outside this worktree.
+`install-pro.sh` requires Python 3 and an explicit home and client list. It installs no dependencies and does not invoke `install.sh`. First run it against a disposable home and inspect the selected destinations. Ask the account owner before installing on their machine.
 
 ```sh
 bash install-pro.sh --home "$TRIAL_HOME" --clients codex,antigravity
@@ -53,7 +53,7 @@ Use the same host, parent model, project facts, and input for original and Pro w
 5. Slide with the wrong synthetic price: inspect the exported slide itself and reject stale artwork.
 6. Cross-client handoff: plan on one authorized client and execute the approved revision on another authorized client with a new user-selected model.
 
-For each pair, log first-pass acceptance, specific missed criteria, rework rounds, elapsed time, agent counts, and available input/cache-write/cache-read/output token categories per accepted result. Use `unknown` where the client does not expose a value. Record requested and observed provider/model/effort separately. Separate unsupported routes from tested deliverable failures, and do not attribute a difference to routing alone. Collect Mew's private feedback before any release decision.
+For each pair, log first-pass acceptance, specific missed criteria, rework rounds, elapsed time, agent counts, and available input/cache-write/cache-read/output token categories per accepted result. Use `unknown` where the client does not expose a value. Record requested and observed provider/model/effort separately. Separate unsupported routes from tested deliverable failures, and do not attribute a difference to routing alone. Collect each tester’s feedback with permission before any release decision.
 
 ## Open gates
 
