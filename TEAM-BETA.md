@@ -2,9 +2,34 @@
 
 ทดลองกับงานจำลองก่อน ใช้คำสั่ง `mew-kickoff-pro` แยกจาก `mew-kickoff` ตัวเดิม คุณเลือกชื่อที่อยากให้เรียก ภาษา ความยาวคำตอบ และวิธีถามได้ ไม่ต้องตั้งโปรไฟล์เพื่อเริ่มงาน
 
-## เริ่มบน Mac
+## ก่อนเริ่ม
 
 ใช้ Git, Python 3.9 ขึ้นไป และโปรแกรมที่คุณมีบัญชีอยู่แล้ว รุ่นนี้ทดสอบตัวติดตั้งบน macOS ยังไม่ได้ยืนยัน Windows หรือ Linux หากใช้ Windows อย่าทำตามขั้นตอนคัดลอกของรุ่นเดิม เพราะตัวช่วย Execute ของ Pro ต้องใช้ความสามารถของระบบไฟล์แบบ Unix
+
+## พรอมต์ติดตั้งจาก GitHub บน Mac
+
+ก๊อปข้อความทั้งกล่องไปวางใน AI ที่รันคำสั่งบนเครื่องคุณได้ เช่น Claude Code หรือ Codex ใช้ได้ทั้งครั้งแรกและตอนอัปเดต หากต้องการติดตั้งเฉพาะบางโปรแกรม ให้แก้รายชื่อและจำนวนโปรแกรมในพรอมต์ให้ตรงกันก่อนส่ง
+
+```text
+ช่วยติดตั้ง Mew Kickoff Pro Team Beta บน Mac เครื่องนี้ให้ครบ Claude Code, Codex, AGY และ Grok โดยเก็บ mew-kickoff เดิมไว้ ไม่เปลี่ยนโมเดลหรือ Settings
+
+1. ตรวจว่ามี Git และ Python 3.9 ขึ้นไป ถ้าขาดให้หยุดและแจ้งฉัน
+2. ถ้ายังไม่มี ~/mew-kickoff-team ให้รัน
+git clone --branch main https://github.com/mewic/mew-kickoff.git "$HOME/mew-kickoff-team"
+ถ้ามีแล้ว ให้ตรวจว่าเป็น repo นี้บน main และไม่มีงานค้างก่อนรัน
+git -C "$HOME/mew-kickoff-team" pull --ff-only origin main
+3. ถ้ามี Pro อยู่แล้ว ให้จดตำแหน่งเดิมไว้เผื่อย้อนกลับ จากนั้นรัน
+bash "$HOME/mew-kickoff-team/install-pro.sh" --home "$HOME" --clients claude,codex,antigravity,grok
+4. ตรวจว่าทั้ง 4 โปรแกรมมีลิงก์ mew-kickoff-pro และบทบาท mew-pro-* ครบโปรแกรมละ 6 ตัว ชี้ไปที่โฟลเดอร์ข้างต้น สรุปผลและบอกวิธีเรียกในเซสชันใหม่
+
+ถ้าพบไฟล์ชนกันหรือขั้นตอนไหนล้มเหลว ให้หยุดและบอกสาเหตุ ห้ามลบไฟล์เดิมหรือบังคับเขียนทับ
+```
+
+เก็บโฟลเดอร์ `~/mew-kickoff-team` ไว้เพราะโปรแกรมจะอ่านสกิลจากที่นี่ เมื่อติดตั้งสำเร็จให้เปิดเซสชันใหม่ในโปรเจกต์ของคุณ หากเคยใช้ ZIP ให้เก็บโฟลเดอร์ ZIP เดิมไว้จนกว่าจะทดสอบรุ่นใหม่เสร็จ
+
+## ทางเลือกสำหรับคนที่ได้รับ ZIP
+
+ข้ามส่วนนี้หากติดตั้งจาก GitHub แล้ว สำหรับผู้ใช้ ZIP ให้แทนชื่อโฟลเดอร์ `mew-kickoff-team` ในคำสั่งตั้งค่าและถอนการติดตั้งท้ายคู่มือด้วย `mew-kickoff-pro-team-beta`
 
 1. แตกไฟล์ ZIP ที่ได้จากทีม แล้วย้ายโฟลเดอร์ `mew-kickoff-pro-team-beta` ไปไว้ในโฟลเดอร์บ้านของคุณ ใน Finder กด **Shift + Command + H** เพื่อเปิดโฟลเดอร์บ้าน เก็บโฟลเดอร์นี้ไว้ตลอดการทดลอง
 2. เปิด Terminal รันคำสั่งด้านล่าง เลือกเฉพาะโปรแกรมที่ใช้ เช่น ถ้าใช้แค่ Claude ให้เปลี่ยนรายการหลัง `--clients` เป็น `claude` หากมี Pro อยู่แล้ว ให้อ่านหัวข้อย้อนกลับก่อน
@@ -13,6 +38,8 @@
 ```bash
 bash "$HOME/mew-kickoff-pro-team-beta/install-pro.sh" --home "$HOME" --clients claude,codex,antigravity,grok
 ```
+
+## ตรวจผลและเริ่มใช้งาน
 
 ครั้งแรกจะได้ 7 ลิงก์ต่อโปรแกรม รวม 28 ลิงก์หากเลือกครบสี่โปรแกรม รันซ้ำแล้วได้ 0 แปลว่าไม่มีลิงก์ที่ต้องเปลี่ยน หากเจอข้อความว่าไฟล์เดิมไม่ตรงกัน ให้หยุดและส่งเฉพาะข้อความข้อผิดพลาดที่ปิดข้อมูลส่วนตัวแล้วให้ทีม ห้ามลบไฟล์เดิมเพื่อบังคับติดตั้ง
 
@@ -42,7 +69,7 @@ Codex ใช้โฟลเดอร์สกิลร่วมกับบา�
 การบอกชื่อในแชตอย่างเดียวไม่บันทึกโปรไฟล์ Pro ถ้าต้องการให้จำข้ามเซสชัน ให้บอกชัดเจนว่า “ช่วยจำไว้ว่าให้เรียกฉันว่าพลอย ใช้ภาษาไทย ตอบสั้น ถามทีละข้อ” หรือรันคำสั่งนี้หลังเปลี่ยนชื่อเป็นของคุณ
 
 ```bash
-python3 -B "$HOME/mew-kickoff-pro-team-beta/skills/mew-kickoff-pro/scripts/preferences.py" set --name "พลอย" --language th --detail brief --questions single
+python3 -B "$HOME/mew-kickoff-team/skills/mew-kickoff-pro/scripts/preferences.py" set --name "พลอย" --language th --detail brief --questions single
 ```
 
 - ภาษาใช้รหัส เช่น `th` หรือ `en` ความละเอียดเลือก `brief`, `standard` หรือ `detailed` รูปแบบคำถามเลือก `single` ทีละข้อ หรือ `grouped` รวมคำถามที่ตอบได้พร้อมกัน เปลี่ยนเฉพาะตัวเลือกที่ต้องการได้
@@ -71,5 +98,5 @@ Token ตามที่โปรแกรมแสดง (input / cache write /
 ถ้าเดิมมีเฉพาะ `mew-kickoff` ให้ถอนเฉพาะ Beta ด้วยคำสั่งด้านล่าง ระบุเฉพาะโปรแกรมที่ติดตั้งไว้ ค่าที่จำไว้จะยังอยู่ ถ้าต้องการล้างให้ใช้ `clear` ก่อนลบโฟลเดอร์ หลังถอนแล้วเปิดเซสชันใหม่
 
 ```bash
-bash "$HOME/mew-kickoff-pro-team-beta/install-pro.sh" --home "$HOME" --clients claude,codex,antigravity,grok --remove
+bash "$HOME/mew-kickoff-team/install-pro.sh" --home "$HOME" --clients claude,codex,antigravity,grok --remove
 ```
